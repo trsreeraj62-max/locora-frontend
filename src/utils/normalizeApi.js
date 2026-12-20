@@ -101,6 +101,23 @@ export function normalizePlace(raw, index = 0) {
       typeof raw.verified === 'boolean'
         ? raw.verified
         : raw.verification_status === 'approved',
+    verificationStatus: raw.verification_status || (raw.verified ? 'approved' : 'pending'),
+    verificationLabel:
+      raw.verification_label ||
+      (raw.verification_status === 'approved'
+        ? 'Verified'
+        : raw.verification_status === 'requires_reverification'
+          ? 'Needs Re-check'
+          : raw.verification_status === 'outdated'
+            ? 'Outdated'
+            : raw.verification_status === 'rejected'
+              ? 'Rejected'
+              : raw.verified
+                ? 'Verified'
+                : 'Pending'),
+    correctionNotes: raw.correction_notes || null,
+    contributorResponse: raw.contributor_response || null,
+    rejectionReason: raw.rejection_reason || null,
     featured: Boolean(raw.is_featured ?? raw.featured),
     openNow: typeof raw.openNow === 'boolean' ? raw.openNow : true,
     wheelchairAccessible,
@@ -152,6 +169,10 @@ export function normalizeEvent(raw, index = 0) {
       ? `${formatTime(raw.start_time)}${raw.end_time ? ` – ${formatTime(raw.end_time)}` : ''}`
       : 'All day'
 
+  const lat = raw.latitude !== null && raw.latitude !== undefined && raw.latitude !== '' ? Number(raw.latitude) : null
+  const lng = raw.longitude !== null && raw.longitude !== undefined && raw.longitude !== '' ? Number(raw.longitude) : null
+  const hasValidCoords = Number.isFinite(lat) && Number.isFinite(lng)
+
   return {
     id: raw.id ?? index + 1,
     title: raw.title || 'Community Event',
@@ -160,6 +181,9 @@ export function normalizeEvent(raw, index = 0) {
     time: timeText,
     location: raw.location || raw.location_name || raw.district || 'Kerala',
     district: raw.district || 'Kerala',
+    latitude: hasValidCoords ? lat : null,
+    longitude: hasValidCoords ? lng : null,
+    coordinates: hasValidCoords ? [lat, lng] : null,
     description: raw.description || 'Community cultural event in Kerala.',
     image: raw.image_url || raw.image || fallbackImg,
     highlights: Array.isArray(raw.highlights) && raw.highlights.length > 0

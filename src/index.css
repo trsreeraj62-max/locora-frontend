@@ -1,7 +1,12 @@
 /* =========================================================
-   LOCORA — Hidden Kerala Design System
+   LOCORA Design System
    Colour Palette: Nature-inspired Kerala Green Theme
    ========================================================= */
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 
 :root {
   /* Brand Palette */

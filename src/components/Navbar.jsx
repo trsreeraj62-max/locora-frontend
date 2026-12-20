@@ -21,7 +21,7 @@ import NotificationPanel from './NotificationPanel'
 import './Navbar.css'
 
 export default function Navbar() {
-  const { user, logout, switchRole } = useAuth()
+  const { user, isAdmin, logout } = useAuth()
   const { notifications, markAllNotificationsRead, apiConnected } = useAppData()
   const navigate = useNavigate()
 
@@ -73,7 +73,7 @@ export default function Navbar() {
           </span>
           <span className="brand-text">
             <span className="brand-title">
-              Hidden <span className="brand-accent">Kerala</span>
+              LOC<span className="brand-accent">ORA</span>
             </span>
             <span className="brand-tagline">Discover. Explore. Experience.</span>
           </span>
@@ -87,14 +87,17 @@ export default function Navbar() {
           <NavLink to="/explore" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             Explore
           </NavLink>
+          <NavLink to="/gallery" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            Gallery
+          </NavLink>
+          <NavLink to="/services" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            Services
+          </NavLink>
           <NavLink to="/events" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             Events
           </NavLink>
           <NavLink to="/trip-planner" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             Trip Planner
-          </NavLink>
-          <NavLink to="/add-place" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-            Community
           </NavLink>
 
           <div className="nav-dropdown-wrap">
@@ -116,11 +119,13 @@ export default function Navbar() {
                   <MapPinPlus size={16} /> Add a New Place
                 </Link>
                 <Link to="/dashboard" className="dropdown-link" onClick={closeAll}>
-                  <LayoutDashboard size={16} /> User Dashboard
+                  <LayoutDashboard size={16} /> My Dashboard
                 </Link>
-                <Link to="/admin" className="dropdown-link" onClick={closeAll}>
-                  <ShieldCheck size={16} /> Admin Dashboard
-                </Link>
+                {isAdmin && (
+                  <Link to="/admin" className="dropdown-link" onClick={closeAll}>
+                    <ShieldCheck size={16} /> Admin Console
+                  </Link>
+                )}
                 <div className="dropdown-divider" />
                 <div className="dropdown-status">
                   <span className={`status-dot ${apiConnected ? 'live' : 'mock'}`} />
@@ -199,20 +204,11 @@ export default function Navbar() {
                     <Link to="/trip-planner" className="dropdown-link" onClick={closeAll}>
                       <Compass size={16} /> My Trip Plans
                     </Link>
-                    <Link to="/admin" className="dropdown-link" onClick={closeAll}>
-                      <ShieldCheck size={16} /> Admin Panel
-                    </Link>
-                    <button
-                      type="button"
-                      className="dropdown-link"
-                      onClick={() => {
-                        switchRole(user.role === 'admin' ? 'user' : 'admin')
-                        closeAll()
-                      }}
-                    >
-                      <LayoutDashboard size={16} />
-                      Switch to {user.role === 'admin' ? 'Guide View' : 'Admin View'}
-                    </button>
+                    {isAdmin && (
+                      <Link to="/admin" className="dropdown-link" onClick={closeAll}>
+                        <ShieldCheck size={16} /> Admin Console
+                      </Link>
+                    )}
                     <div className="dropdown-divider" />
                     <button
                       type="button"
@@ -284,7 +280,7 @@ export default function Navbar() {
             <Search size={17} />
             <input
               type="text"
-              placeholder="Search Hidden Kerala..."
+              placeholder="Search LOCORA..."
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
             />
@@ -296,6 +292,12 @@ export default function Navbar() {
             <NavLink to="/explore" onClick={closeAll} className="mobile-link">
               Explore Map
             </NavLink>
+            <NavLink to="/gallery" onClick={closeAll} className="mobile-link">
+              Photo Gallery
+            </NavLink>
+            <NavLink to="/services" onClick={closeAll} className="mobile-link">
+              Nearby Services
+            </NavLink>
             <NavLink to="/events" onClick={closeAll} className="mobile-link">
               Events & Festivals
             </NavLink>
@@ -306,11 +308,13 @@ export default function Navbar() {
               Add a New Place
             </NavLink>
             <NavLink to="/dashboard" onClick={closeAll} className="mobile-link">
-              User Dashboard
+              My Dashboard
             </NavLink>
-            <NavLink to="/admin" onClick={closeAll} className="mobile-link">
-              Admin Dashboard
-            </NavLink>
+            {isAdmin && (
+              <NavLink to="/admin" onClick={closeAll} className="mobile-link">
+                Admin Console
+              </NavLink>
+            )}
             <NavLink to="/login" onClick={closeAll} className="mobile-link">
               Sign In / Register
             </NavLink>

@@ -574,34 +574,45 @@
 @media (max-width: 1024px) {
   .dash-layout,
   .admin-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   .user-sidebar {
     position: static;
+    min-width: 0;
   }
 
   .sidebar-nav {
     flex-direction: row;
     overflow-x: auto;
+    max-width: 100%;
   }
 
   .sidebar-link {
     white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .admin-sidebar {
     height: auto;
     position: static;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
   }
 
   .admin-nav {
     flex-direction: row;
     overflow-x: auto;
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
   }
 
   .admin-link {
     white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .kpi-grid {
@@ -615,6 +626,8 @@
 
   .admin-content {
     padding: 20px 16px 40px;
+    min-width: 0;
+    max-width: 100%;
   }
 }
 

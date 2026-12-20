@@ -13,6 +13,8 @@ import AddPlacePage from './pages/Places/AddPlacePage'
 import TripPlannerPage from './pages/Places/TripPlannerPage'
 import UserDashboardPage from './pages/Contributor/UserDashboardPage'
 import AdminDashboardPage from './pages/Admin/AdminDashboardPage'
+import CommunityGalleryPage from './pages/Gallery/CommunityGalleryPage'
+import EssentialServicesPage from './pages/Services/EssentialServicesPage'
 import LoginPage from './pages/Login/LoginPage'
 import RegisterPage from './pages/Register/RegisterPage'
 
@@ -58,6 +60,22 @@ export default function App() {
               element={
                 <PublicLayout>
                   <ExplorePage />
+                </PublicLayout>
+              }
+            />
+            <Route
+              path="/gallery"
+              element={
+                <PublicLayout>
+                  <CommunityGalleryPage />
+                </PublicLayout>
+              }
+            />
+            <Route
+              path="/services"
+              element={
+                <PublicLayout>
+                  <EssentialServicesPage />
                 </PublicLayout>
               }
             />

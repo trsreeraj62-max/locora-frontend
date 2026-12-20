@@ -1,20 +1,24 @@
 import {
   BarChart3,
   Calendar,
+  Camera,
+  ClipboardCheck,
   Flag,
   LayoutDashboard,
   Leaf,
-  MapPin,
+  MapPinOff,
   Settings,
   Users,
 } from 'lucide-react'
 
 const ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'verification', label: 'Verification Queue', icon: ClipboardCheck },
+  { id: 'location-reports', label: 'Location Reports', icon: MapPinOff },
+  { id: 'gallery', label: 'Photo Gallery', icon: Camera },
+  { id: 'reports', label: 'Content Reports', icon: Flag },
+  { id: 'events', label: 'Events', icon: Calendar },
   { id: 'users', label: 'Manage Users', icon: Users },
-  { id: 'places', label: 'Manage Places', icon: MapPin },
-  { id: 'events', label: 'Manage Events', icon: Calendar },
-  { id: 'reports', label: 'Reports', icon: Flag },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
@@ -27,8 +31,8 @@ export default function AdminSidebar({ activeTab, onSelectTab }) {
           <Leaf size={20} />
         </span>
         <div>
-          <strong>Hidden Kerala</strong>
-          <span>Admin Console</span>
+          <strong>LOCORA</strong>
+          <span>Administrator Console</span>
         </div>
       </div>
 
@@ -50,8 +54,8 @@ export default function AdminSidebar({ activeTab, onSelectTab }) {
       </nav>
 
       <div className="admin-sidebar-foot">
-        <small>LOCORA Platform v1.0</small>
-        <span>Moderator Verified System</span>
+        <small>LOCORA Platform v2.0</small>
+        <span>Administrator-Verified System</span>
       </div>
     </aside>
   )

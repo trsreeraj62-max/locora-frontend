@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { IMAGE_PATHS, KERALA_CENTER } from '../data/mockData'
 import { useAppData } from '../context/AppDataContext'
+import { useAuth } from '../context/AuthContext'
 import './AddPlaceForm.css'
 
 const STEPS = [
@@ -28,6 +29,7 @@ const DISTRICTS = [
 ]
 
 export default function AddPlaceForm({ compact = false, onSuccess }) {
+  const { isAuthenticated, isContributor } = useAuth()
   const { addSubmittedPlace, notify } = useAppData()
   const [step, setStep] = useState(1)
   const [submitted, setSubmitted] = useState(false)
@@ -89,7 +91,23 @@ export default function AddPlaceForm({ compact = false, onSuccess }) {
     markerRef.current = marker
     setTimeout(() => map.invalidateSize(), 150)
 
-    return () => {
+    if (!isAuthenticated || !isContributor) {
+    return (
+      <div className={`add-place-card card ${compact ? 'compact' : ''}`} style={{ textAlign: 'center', padding: 32 }}>
+        <span className="section-kicker" style={{ justifyContent: 'center' }}>
+          <MapPinPlus size={14} /> Community Contribution
+        </span>
+        <h3 style={{ marginBottom: 8 }}>Local Contributor Access Required</h3>
+        <p className="text-muted" style={{ maxWidth: 460, margin: '0 auto 14px' }}>
+          {isAuthenticated
+            ? 'Your account currently has the Visitor role. Local Contributor access is required to submit places, businesses, or events. An Administrator can grant Contributor access.'
+            : 'Please sign in with a Local Contributor account to submit places, businesses, or events to LOCORA.'}
+        </p>
+      </div>
+    )
+  }
+
+  return () => {
       map.remove()
       mapInstanceRef.current = null
       markerRef.current = null
@@ -123,7 +141,13 @@ export default function AddPlaceForm({ compact = false, onSuccess }) {
       name: file.name,
       url: URL.createObjectURL(file),
     }))
-    setForm((prev) => ({ ...prev, photos: [...prev.photos, ...previews].slice(0, 6) }))
+    setForm((prev) => {
+      const merged = [...prev.photos, ...previews]
+      if (merged.length > 3) {
+        notify('Maximum of 3 photographs allowed per submission.', 'info')
+      }
+      return { ...prev, photos: merged.slice(0, 3) }
+    })
   }
 
   const removePhoto = (index) => {
@@ -178,6 +202,22 @@ export default function AddPlaceForm({ compact = false, onSuccess }) {
     })
   }
 
+  if (!isAuthenticated || !isContributor) {
+    return (
+      <div className={`add-place-card card ${compact ? 'compact' : ''}`} style={{ textAlign: 'center', padding: 32 }}>
+        <span className="section-kicker" style={{ justifyContent: 'center' }}>
+          <MapPinPlus size={14} /> Community Contribution
+        </span>
+        <h3 style={{ marginBottom: 8 }}>Local Contributor Access Required</h3>
+        <p className="text-muted" style={{ maxWidth: 460, margin: '0 auto 14px' }}>
+          {isAuthenticated
+            ? 'Your account currently has the Visitor role. Local Contributor access is required to submit places, businesses, or events. An Administrator can grant Contributor access.'
+            : 'Please sign in with a Local Contributor account to submit places, businesses, or events to LOCORA.'}
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className={`add-place-card card ${compact ? 'compact' : ''}`}>
       <div className="ap-header">
@@ -212,9 +252,9 @@ export default function AddPlaceForm({ compact = false, onSuccess }) {
           <div className="ap-success-icon">
             <CheckCircle2 size={42} />
           </div>
-          <h4>Thank you for contributing to Hidden Kerala!</h4>
+          <h4>Thank you for contributing to LOCORA!</h4>
           <p>
-            Your place has been added to our live preview list and queued for moderator
+            Your place has been added to our live preview list and queued for administrator
             verification.
           </p>
           <button type="button" className="btn btn-primary" onClick={resetForm}>
@@ -338,7 +378,7 @@ export default function AddPlaceForm({ compact = false, onSuccess }) {
                   <Upload size={26} />
                 </span>
                 <strong>Click to upload photos</strong>
-                <span>JPG, PNG or WEBP · Up to 6 crisp landscape images</span>
+                <span>JPG, PNG or WEBP · Maximum 3 photographs per submission</span>
               </label>
 
               {form.photos.length > 0 ? (

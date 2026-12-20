@@ -479,7 +479,7 @@ export const MOCK_USER = {
   id: 1,
   name: 'Arjun Menon',
   username: 'arjun_kerala',
-  email: 'arjun@hiddenkerala.in',
+  email: 'arjun@locora.in',
   role: 'user',
   badge: 'Local Guide · Level 4',
   avatarInitials: 'AM',
@@ -526,10 +526,10 @@ export const MOCK_ADMIN_DATA = {
     flagged: 38,
   },
   recentUsers: [
-    { id: 1, name: 'Ananya Menon', email: 'ananya@example.com', role: 'Local Guide', places: 18, status: 'Active' },
-    { id: 2, name: 'Rahul Krishnan', email: 'rahul@example.com', role: 'Explorer', places: 5, status: 'Active' },
-    { id: 3, name: 'Fathima N.', email: 'fathima@example.com', role: 'Moderator', places: 29, status: 'Active' },
-    { id: 4, name: 'Vishnu Raj', email: 'vishnu@example.com', role: 'Explorer', places: 2, status: 'Review' },
+    { id: 1, name: 'Ananya Menon', email: 'ananya@example.com', role: 'Local Contributor', places: 18, status: 'Active' },
+    { id: 2, name: 'Rahul Krishnan', email: 'rahul@example.com', role: 'Visitor', places: 5, status: 'Active' },
+    { id: 3, name: 'Fathima N.', email: 'fathima@example.com', role: 'Administrator', places: 29, status: 'Active' },
+    { id: 4, name: 'Vishnu Raj', email: 'vishnu@example.com', role: 'Visitor', places: 2, status: 'Active' },
   ],
   reportsList: [
     { id: 1, place: 'Kottayam Ridge Trail', reason: 'Updated entry fee info', reporter: 'Sreelakshmi K.', status: 'Open', date: 'Dec 18' },
@@ -537,9 +537,9 @@ export const MOCK_ADMIN_DATA = {
     { id: 3, place: 'Old Tea House', reason: 'Duplicate listing check', reporter: 'Devika R.', status: 'Resolved', date: 'Dec 14' },
   ],
   recentActivity: [
-    { id: 1, text: 'Meenmutty Emerald Pool verified by Moderator Fathima', time: '14 min ago', type: 'verified' },
+    { id: 1, text: 'Meenmutty Emerald Pool verified by Administrator Fathima', time: '14 min ago', type: 'verified' },
     { id: 2, text: 'New event "Malabar Theyyam Night" approved for Kannur', time: '1 hour ago', type: 'event' },
     { id: 3, text: 'Report resolved for Old Tea House duplicate check', time: '3 hours ago', type: 'report' },
-    { id: 4, text: '42 new community explorers joined Hidden Kerala today', time: '6 hours ago', type: 'user' },
+    { id: 4, text: '42 new community members joined LOCORA today', time: '6 hours ago', type: 'user' },
   ],
 }

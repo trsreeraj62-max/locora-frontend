@@ -1,95 +1,164 @@
-import { createContext, useContext, useState } from 'react'
-import { MOCK_USER } from '../data/mockData'
-import { authService } from '../services'
+import { createContext, useContext, useEffect, useState } from 'react'
+import { authService, profileService } from '../services'
 
 const AuthContext = createContext(null)
+
+/**
+ * Normalizes backend UserResource role object into a clean slug & label.
+ * Supported roles: 'visitor' | 'contributor' | 'admin' (NO moderator role).
+ */
+function normalizeUser(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const roleSlug =
+    typeof raw.role === 'object' ? raw.role?.slug : String(raw.role || 'visitor')
+  const safeRole = ['visitor', 'contributor', 'admin'].includes(roleSlug)
+    ? roleSlug
+    : 'visitor'
+  const roleLabel =
+    safeRole === 'admin'
+      ? 'Administrator'
+      : safeRole === 'contributor'
+        ? 'Local Contributor'
+        : 'Visitor'
+  const initials = (raw.name || 'LC')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('')
+
+  return {
+    ...raw,
+    role: safeRole,
+    roleLabel,
+    badge: raw.badge || roleLabel,
+    avatarInitials: raw.avatarInitials || initials || 'LC',
+  }
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('locora_user')
-      return saved ? JSON.parse(saved) : MOCK_USER
+      return saved ? normalizeUser(JSON.parse(saved)) : null
     } catch {
-      return MOCK_USER
+      return null
     }
   })
-  const [isAuthenticated, setIsAuthenticated] = useState(true)
+  const [loadingAuth, setLoadingAuth] = useState(Boolean(localStorage.getItem('locora_token')))
+
+  const isAuthenticated = Boolean(user)
+  const isAdmin = user?.role === 'admin'
+  const isContributor = user?.role === 'contributor' || user?.role === 'admin'
 
   const persistUser = (nextUser, token = null) => {
-    setUser(nextUser)
-    setIsAuthenticated(Boolean(nextUser))
-    if (nextUser) {
-      localStorage.setItem('locora_user', JSON.stringify(nextUser))
+    const normalized = nextUser ? normalizeUser(nextUser) : null
+    setUser(normalized)
+    if (normalized) {
+      localStorage.setItem('locora_user', JSON.stringify(normalized))
     } else {
       localStorage.removeItem('locora_user')
     }
-    if (token) localStorage.setItem('locora_token', token)
+    if (token) {
+      localStorage.setItem('locora_token', token)
+    }
   }
+
+  // Re-validate saved token with backend so frontend never trusts stale localStorage roles.
+  useEffect(() => {
+    const token = localStorage.getItem('locora_token')
+    if (!token) return
+    let active = true
+    authService
+      .me()
+      .then((res) => {
+        if (!active) return
+        const apiUser = res?.data || res?.user || res
+        if (apiUser?.email) {
+          persistUser(apiUser)
+        }
+      })
+      .catch((err) => {
+        if (!active) return
+        if (err?.response?.status === 401 || err?.response?.status === 403) {
+          localStorage.removeItem('locora_token')
+          persistUser(null)
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingAuth(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const login = async ({ email, password }) => {
-    try {
-      const data = await authService.login({ email, password })
-      if (data?.user) {
-        persistUser(data.user, data.token)
-        return { ok: true, mode: 'api' }
-      }
-    } catch {
-      // Fallback demo login when Laravel backend isn't running
+    const res = await authService.login({ email, password })
+    const payload = res?.data || res
+    if (payload?.user && payload?.token) {
+      persistUser(payload.user, payload.token)
+      return { ok: true, user: normalizeUser(payload.user) }
     }
-    const role = email?.toLowerCase().includes('admin') ? 'admin' : 'user'
-    persistUser({
-      ...MOCK_USER,
-      email: email || MOCK_USER.email,
-      name: role === 'admin' ? 'LOCORA Admin' : MOCK_USER.name,
-      role,
-      badge: role === 'admin' ? 'Platform Administrator' : MOCK_USER.badge,
-    })
-    return { ok: true, mode: 'demo' }
+    return { ok: false, message: res?.message || 'Unable to sign in.' }
   }
 
-  const register = async ({ name, email, password }) => {
-    try {
-      const data = await authService.register({ name, email, password })
-      if (data?.user) {
-        persistUser(data.user, data.token)
-        return { ok: true, mode: 'api' }
-      }
-    } catch {
-      // Fallback demo registration when Laravel backend isn't running
-    }
-    persistUser({
-      ...MOCK_USER,
-      name: name || 'New Explorer',
-      email: email || 'explorer@hiddenkerala.in',
-      username: (name || 'explorer').toLowerCase().replace(/\s+/g, '_'),
-      role: 'user',
-      badge: 'Community Explorer',
-      stats: { totalPlaces: 0, totalReviews: 0, savedPlaces: 0, contributionScore: 50 },
+  const register = async ({ name, email, password, password_confirmation, district, phone }) => {
+    // Public registration creates a Visitor account; district is optional and can be set later on Home.
+    const res = await authService.register({
+      name,
+      email,
+      password,
+      password_confirmation: password_confirmation ?? password,
+      role: 'visitor',
+      district: district || undefined,
+      phone: phone || undefined,
     })
-    return { ok: true, mode: 'demo' }
+    const payload = res?.data || res
+    if (payload?.user && payload?.token) {
+      persistUser(payload.user, payload.token)
+      return { ok: true, user: normalizeUser(payload.user) }
+    }
+    return { ok: false, message: res?.message || 'Unable to register.' }
   }
 
-  const switchRole = (role) => {
-    persistUser({
-      ...MOCK_USER,
-      name: role === 'admin' ? 'LOCORA Admin' : MOCK_USER.name,
-      role,
-      badge: role === 'admin' ? 'Platform Administrator' : MOCK_USER.badge,
-    })
+  const updateUserDistrict = async (district) => {
+    if (!user) return { ok: false }
+    const res = await profileService.update({ district: district || null })
+    const updated = res?.data || res
+    if (updated?.email) {
+      persistUser(updated)
+      return { ok: true, user: normalizeUser(updated) }
+    }
+    return { ok: false }
   }
 
   const logout = async () => {
     try {
-      await authService.logout()
+      if (localStorage.getItem('locora_token')) {
+        await authService.logout()
+      }
     } catch {
-      // Ignore if backend is offline
+      // Proceed clearing client session even if token already expired
     }
     localStorage.removeItem('locora_token')
     persistUser(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, login, register, logout, switchRole }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loadingAuth,
+        isAuthenticated,
+        isAdmin,
+        isContributor,
+        login,
+        register,
+        logout,
+        updateUserDistrict,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )

@@ -6,6 +6,7 @@ import {
   Clock,
   Flag,
   MapPin,
+  MapPinOff,
   ParkingCircle,
   PlusCircle,
   Share2,
@@ -15,7 +16,11 @@ import {
   X,
 } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
+import { useAuth } from '../context/AuthContext'
+import { placesService } from '../services'
+import { getApiErrorMessage } from '../services/api'
 import PlaceGallery from './PlaceGallery'
+import ReportLocationModal from './ReportLocationModal'
 import './PlaceDetails.css'
 
 export default function PlaceDetails({ place }) {
@@ -28,7 +33,9 @@ export default function PlaceDetails({ place }) {
     addReviewToPlace,
   } = useAppData()
 
+  const { isAuthenticated } = useAuth()
   const [reportOpen, setReportOpen] = useState(false)
+  const [locationReportOpen, setLocationReportOpen] = useState(false)
   const [reportReason, setReportReason] = useState('')
   const [reviewText, setReviewText] = useState('')
   const [reviewRating, setReviewRating] = useState(5)
@@ -39,7 +46,7 @@ export default function PlaceDetails({ place }) {
   const inTrip = tripPlaceIds.includes(place.id)
 
   const handleShare = async () => {
-    const shareText = `${place.name} (${place.district}) — Hidden Score ${place.hiddenScore}/100 on Hidden Kerala`
+    const shareText = `${place.name} (${place.district}) — on LOCORA`
     try {
       if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareText)
@@ -50,12 +57,26 @@ export default function PlaceDetails({ place }) {
     }
   }
 
-  const submitReport = (e) => {
+  const submitReport = async (e) => {
     e.preventDefault()
     if (!reportReason.trim()) return
+    if (isAuthenticated) {
+      try {
+        await placesService.reportContent({
+          reportable_type: 'place',
+          reportable_id: place.id,
+          reason: reportReason.trim().slice(0, 120),
+          description: reportReason.trim(),
+        })
+        notify('Report submitted. An administrator will review this listing.', 'info')
+      } catch (err) {
+        notify(getApiErrorMessage(err, 'Could not submit report.'), 'error')
+      }
+    } else {
+      notify('Please sign in to submit a report for administrator review.', 'info')
+    }
     setReportOpen(false)
     setReportReason('')
-    notify('Report submitted. Moderators will review this listing.', 'info')
   }
 
   const submitReview = (e) => {
@@ -195,10 +216,17 @@ export default function PlaceDetails({ place }) {
                 </button>
                 <button
                   type="button"
+                  className="btn btn-outline"
+                  onClick={() => setLocationReportOpen(true)}
+                >
+                  <MapPinOff size={16} /> Report Incorrect Location
+                </button>
+                <button
+                  type="button"
                   className="btn btn-ghost"
                   onClick={() => setReportOpen(true)}
                 >
-                  <Flag size={16} /> Report
+                  <Flag size={16} /> Report Content
                 </button>
               </div>
             </div>
@@ -275,7 +303,7 @@ export default function PlaceDetails({ place }) {
               </button>
             </div>
             <form onSubmit={submitReport} className="form-group" style={{ gap: 14 }}>
-              <label className="form-label">What needs moderator attention?</label>
+              <label className="form-label">What needs administrator attention?</label>
               <textarea
                 className="form-textarea"
                 placeholder="E.g. Incorrect entry fee, temporary closure, outdated photos..."
@@ -298,6 +326,10 @@ export default function PlaceDetails({ place }) {
             </form>
           </div>
         </div>
+      )}
+      {/* Incorrect Location Report Modal */}
+      {locationReportOpen && (
+        <ReportLocationModal place={place} onClose={() => setLocationReportOpen(false)} />
       )}
     </section>
   )

@@ -149,7 +149,7 @@ export function AppDataProvider({ children }) {
         {
           id: Date.now(),
           title: 'Submission Received',
-          message: `"${created.name}" is now awaiting moderator verification.`,
+          message: `"${created.name}" is now awaiting administrator verification.`,
           time: 'Just now',
           unread: true,
           type: 'success',

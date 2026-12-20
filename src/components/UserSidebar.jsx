@@ -1,6 +1,7 @@
 import {
   Bell,
   Bookmark,
+  Camera,
   Compass,
   LayoutDashboard,
   LogOut,
@@ -11,7 +12,8 @@ import {
 
 const ITEMS = [
   { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'places', label: 'My Places', icon: MapPin },
+  { id: 'places', label: 'My Submissions', icon: MapPin },
+  { id: 'gallery', label: 'My Gallery Photos', icon: Camera },
   { id: 'reviews', label: 'My Reviews', icon: Star },
   { id: 'saved', label: 'Saved Places', icon: Bookmark },
   { id: 'trips', label: 'Trip Plans', icon: Compass },

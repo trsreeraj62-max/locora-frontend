@@ -12,8 +12,8 @@ export default function Footer() {
               <Leaf size={20} />
             </span>
             <div>
-              <strong>Hidden Kerala</strong>
-              <span>by LOCORA · Discover. Explore. Experience.</span>
+              <strong>LOCORA</strong>
+              <span>Discover. Explore. Experience.</span>
             </div>
           </Link>
           <p>
@@ -27,9 +27,10 @@ export default function Footer() {
           <h4>Explore</h4>
           <ul>
             <li><Link to="/explore">Interactive Map</Link></li>
+            <li><Link to="/gallery">Community Photo Gallery</Link></li>
+            <li><Link to="/services">Nearby Essential Services</Link></li>
             <li><Link to="/events">Culture & Events</Link></li>
             <li><Link to="/trip-planner">Trip Planner</Link></li>
-            <li><Link to="/add-place">Add a Hidden Place</Link></li>
           </ul>
         </div>
 
@@ -47,15 +48,15 @@ export default function Footer() {
           <h4>Platform</h4>
           <ul className="footer-info">
             <li><MapPin size={15} /> All 14 Districts of Kerala</li>
-            <li><ShieldCheck size={15} /> Moderator Verified Data</li>
-            <li><Mail size={15} /> hello@hiddenkerala.in</li>
+            <li><ShieldCheck size={15} /> Administrator-Verified Data</li>
+            <li><Mail size={15} /> hello@locora.in</li>
           </ul>
         </div>
       </div>
 
       <div className="footer-bottom">
         <div className="container footer-bottom-inner">
-          <span>© 2026 LOCORA — Hidden Kerala. Built with React & Vite.</span>
+          <span>© 2026 LOCORA. Built with React &amp; Vite.</span>
           <span>Responsible & Eco-Friendly Travel Community</span>
         </div>
       </div>

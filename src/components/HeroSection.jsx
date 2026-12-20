@@ -16,6 +16,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react'
 import { CATEGORIES, IMAGE_PATHS } from '../data/mockData'
+import { KERALA_DISTRICTS } from '../services/locationService'
 import './HeroSection.css'
 
 const CAT_ICONS = {
@@ -60,6 +61,10 @@ export default function HeroSection({
   onSearchSubmit,
   onUseLocation,
   locating,
+  locationInfo,
+  locationError,
+  selectedDistrict,
+  onSelectDistrict,
 }) {
   return (
     <section className="hero">
@@ -73,13 +78,13 @@ export default function HeroSection({
       <div className="container hero-inner">
         <div className="hero-content">
           <div className="hero-pill">
-            <Sparkles size={14} /> Kerala&apos;s Community-Verified Discovery Platform
+            <Sparkles size={14} /> Community-Verified Local Discovery Platform
           </div>
 
           <h1 className="hero-title">
-            Discover the
+            Discover Local
             <br />
-            <span>Hidden Kerala</span>
+            <span>LOCORA</span>
           </h1>
 
           <p className="hero-desc">
@@ -107,13 +112,103 @@ export default function HeroSection({
                 disabled={locating}
               >
                 <LocateFixed size={17} />
-                <span>{locating ? 'Locating...' : 'Use My Location'}</span>
+                <span>{locating ? 'Detecting...' : 'Use My Current Location'}</span>
               </button>
               <button type="submit" className="btn btn-primary hero-submit-btn">
                 Search
               </button>
             </div>
           </form>
+
+          {/* Optional District Selection & Clear GPS vs Manual Status */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+              marginTop: 12,
+              fontSize: '0.84rem',
+            }}
+          >
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                background: 'rgba(255,255,255,0.16)',
+                backdropFilter: 'blur(6px)',
+                border: '1px solid rgba(255,255,255,0.32)',
+                borderRadius: 999,
+                padding: '6px 12px',
+                color: '#fff',
+              }}
+            >
+              <MapPin size={14} />
+              <span style={{ opacity: 0.9 }}>District (optional):</span>
+              <select
+                aria-label="Select preferred district"
+                value={selectedDistrict || ''}
+                onChange={(e) => onSelectDistrict?.(e.target.value)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#fff',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  outline: 'none',
+                }}
+              >
+                <option value="" style={{ color: '#0F172A' }}>All Districts</option>
+                {KERALA_DISTRICTS.map((d) => (
+                  <option key={d.name} value={d.name} style={{ color: '#0F172A' }}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {locationInfo?.source === 'gps' && (
+              <span
+                style={{
+                  background: 'rgba(19, 138, 75, 0.9)',
+                  color: '#fff',
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  fontWeight: 600,
+                }}
+              >
+                GPS Detected: {locationInfo.label}
+                {locationInfo.lowAccuracy ? ' (Low accuracy — retry outdoors)' : ''}
+              </span>
+            )}
+
+            {!locationInfo && selectedDistrict && (
+              <span
+                style={{
+                  background: 'rgba(15, 23, 42, 0.55)',
+                  color: '#fff',
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                }}
+              >
+                Manually selected: {selectedDistrict}
+              </span>
+            )}
+
+            {locationError && (
+              <span
+                style={{
+                  background: 'rgba(185, 28, 28, 0.9)',
+                  color: '#fff',
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                }}
+              >
+                {locationError}
+              </span>
+            )}
+          </div>
 
           {/* Category Filter Chips */}
           <div className="hero-categories" role="tablist" aria-label="Filter by category">

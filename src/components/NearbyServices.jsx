@@ -1,4 +1,5 @@
-import { ArrowRight, MapPin } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowRight, MapPin, Navigation } from 'lucide-react'
 import { NEARBY_SERVICE_CARDS } from '../data/mockData'
 
 export default function NearbyServices({ activeCategory, onSelectCategory }) {
@@ -19,6 +20,14 @@ export default function NearbyServices({ activeCategory, onSelectCategory }) {
           View all
         </button>
       </div>
+
+      <Link
+        to="/services"
+        className="btn btn-light btn-sm"
+        style={{ width: '100%', justifyContent: 'center', marginBottom: 12 }}
+      >
+        <Navigation size={14} /> Open Essential Services (OSM)
+      </Link>
 
       <div className="nearby-list">
         {NEARBY_SERVICE_CARDS.map((svc) => {

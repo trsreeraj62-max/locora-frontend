@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Calendar, CheckCircle2, Clock, MapPin, Sparkles, X } from 'lucide-react'
+import { useAppData } from '../context/AppDataContext'
 import EventCard from './EventCard'
 import './Events.css'
 
@@ -10,10 +12,23 @@ const TABS = [
 ]
 
 export default function EventSection({ events }) {
+  const navigate = useNavigate()
+  const { notify } = useAppData()
   const [activeTab, setActiveTab] = useState('upcoming')
   const [selectedEvent, setSelectedEvent] = useState(null)
 
   const filtered = events.filter((ev) => ev.status === activeTab)
+
+  const handleViewOnMap = (ev) => {
+    const lat = Number(ev?.latitude)
+    const lng = Number(ev?.longitude)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      notify('Exact map coordinates are not available for this event.', 'info')
+      return
+    }
+    setSelectedEvent(null)
+    navigate(`/explore?eventId=${encodeURIComponent(ev.id)}`)
+  }
 
   return (
     <section className="section events-section" id="events">
@@ -58,6 +73,7 @@ export default function EventSection({ events }) {
                 key={event.id}
                 event={event}
                 onLearnMore={(ev) => setSelectedEvent(ev)}
+                onViewOnMap={handleViewOnMap}
               />
             ))}
           </div>
@@ -95,13 +111,20 @@ export default function EventSection({ events }) {
                 </span>
               ))}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => handleViewOnMap(selectedEvent)}
+              >
+                <MapPin size={15} /> Show on Map
+              </button>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={() => setSelectedEvent(null)}
               >
-                Got It
+                Close
               </button>
             </div>
           </div>

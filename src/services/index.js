@@ -1,11 +1,8 @@
 import api from './api'
 
 /**
- * ============================================================
- * Centralised API Service Modules (Ready for Laravel Backend)
- * ============================================================
- * When the Laravel API is running, these functions hit real
- * endpoints. Components never scatter raw axios calls.
+ * Centralised API Service Modules aligned with the LOCORA Laravel backend.
+ * Three roles only: visitor | contributor | admin.
  */
 
 export const authService = {
@@ -27,6 +24,24 @@ export const authService = {
   },
 }
 
+export const profileService = {
+  async update(payload) {
+    const { data } = await api.put('/profile', payload)
+    return data
+  },
+}
+
+export const locationApi = {
+  async reverseGeocode(lat, lng, signal) {
+    const { data } = await api.get('/location/reverse-geocode', {
+      params: { lat, lng },
+      timeout: 12000,
+      signal,
+    })
+    return data
+  },
+}
+
 export const placesService = {
   async getAll(params = {}) {
     const { data } = await api.get('/places', { params })
@@ -42,16 +57,37 @@ export const placesService = {
     })
     return data
   },
+  async update(id, payload) {
+    const { data } = await api.put(`/places/${id}`, payload)
+    return data
+  },
   async toggleSave(placeId) {
-    const { data } = await api.post(`/places/${placeId}/save`)
+    const { data } = await api.post('/saved-places', { place_id: placeId })
+    return data
+  },
+  async unsave(placeId) {
+    const { data } = await api.delete(`/saved-places/${placeId}`)
     return data
   },
   async addReview(placeId, payload) {
     const { data } = await api.post(`/places/${placeId}/reviews`, payload)
     return data
   },
-  async report(placeId, payload) {
-    const { data } = await api.post(`/places/${placeId}/reports`, payload)
+  async reportContent(payload) {
+    const { data } = await api.post('/reports', payload)
+    return data
+  },
+  async reportIncorrectLocation(placeId, payload) {
+    const isFormData = payload instanceof FormData
+    const { data } = await api.post(
+      `/places/${placeId}/report-location`,
+      payload,
+      isFormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined,
+    )
+    return data
+  },
+  async getMyLocationReports() {
+    const { data } = await api.get('/my-location-reports')
     return data
   },
 }
@@ -65,7 +101,51 @@ export const categoriesService = {
 
 export const eventsService = {
   async getAll(status = 'all') {
-    const { data } = await api.get('/events', { params: { status } })
+    const params = status && status !== 'all' ? { status } : {}
+    const { data } = await api.get('/events', { params })
+    return data
+  },
+}
+
+export const contributionsService = {
+  async getMine(params = {}) {
+    const { data } = await api.get('/contributions', { params })
+    return data
+  },
+  async respondToCorrection(placeId, response) {
+    const { data } = await api.post(`/contributions/${placeId}/respond-correction`, { response })
+    return data
+  },
+}
+
+export const galleryService = {
+  async getApproved(params = {}) {
+    const { data } = await api.get('/gallery', { params })
+    return data
+  },
+  async getMine(params = {}) {
+    const { data } = await api.get('/my-gallery', { params })
+    return data
+  },
+  async upload(formData) {
+    const { data } = await api.post('/gallery', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return data
+  },
+  async remove(imageId) {
+    const { data } = await api.delete(`/gallery/${imageId}`)
+    return data
+  },
+}
+
+export const essentialServicesApi = {
+  async search({ lat, lng, category, radius = 5000, signal }) {
+    const { data } = await api.get('/essential-services', {
+      params: { lat, lng, category, radius },
+      timeout: 16000,
+      signal,
+    })
     return data
   },
 }
@@ -85,21 +165,101 @@ export const tripService = {
   },
 }
 
-export const dashboardService = {
-  async getUserSummary() {
-    const { data } = await api.get('/dashboard/user')
+export const adminService = {
+  async getDashboard() {
+    const { data } = await api.get('/admin/dashboard')
     return data
   },
-  async getModeratorSummary() {
-    const { data } = await api.get('/dashboard/moderator')
+  async getSubmissions(params = {}) {
+    const { data } = await api.get('/admin/submissions', { params })
     return data
   },
-  async getAdminSummary() {
-    const { data } = await api.get('/dashboard/admin')
+  async getSubmissionDetail(placeId) {
+    const { data } = await api.get(`/admin/submissions/${placeId}`)
     return data
   },
-  async verifyPlace(placeId, status) {
-    const { data } = await api.patch(`/admin/places/${placeId}/verify`, { status })
+  async getSubmissionHistory(placeId) {
+    const { data } = await api.get(`/admin/submissions/${placeId}/history`)
+    return data
+  },
+  async approveSubmission(placeId, notes = '') {
+    const { data } = await api.post(`/admin/submissions/${placeId}/approve`, { notes })
+    return data
+  },
+  async rejectSubmission(placeId, reason, notes = '') {
+    const { data } = await api.post(`/admin/submissions/${placeId}/reject`, { reason, notes })
+    return data
+  },
+  async requestCorrection(placeId, reason, notes = '') {
+    const { data } = await api.post(`/admin/submissions/${placeId}/request-correction`, { reason, notes })
+    return data
+  },
+  async markNeedsRecheck(placeId, reason, notes = '') {
+    const { data } = await api.post(`/admin/submissions/${placeId}/reverify`, { reason, notes })
+    return data
+  },
+  async markOutdated(placeId, reason, notes = '') {
+    const { data } = await api.post(`/admin/submissions/${placeId}/outdated`, { reason, notes })
+    return data
+  },
+  async refreshFreshness() {
+    const { data } = await api.post('/admin/verification/refresh-freshness')
+    return data
+  },
+  async approveEvent(eventId, payload = {}) {
+    const { data } = await api.post(`/admin/events/${eventId}/approve`, payload)
+    return data
+  },
+  async rejectEvent(eventId, reason, notes = '') {
+    const { data } = await api.post(`/admin/events/${eventId}/reject`, { reason, notes })
+    return data
+  },
+  async getReports(params = {}) {
+    const { data } = await api.get('/admin/reports', { params })
+    return data
+  },
+  async updateReport(reportId, payload) {
+    const { data } = await api.patch(`/admin/reports/${reportId}`, payload)
+    return data
+  },
+  async getLocationReports(params = {}) {
+    const { data } = await api.get('/admin/location-reports', { params })
+    return data
+  },
+  async updateLocationReport(reportId, payload) {
+    const { data } = await api.patch(`/admin/location-reports/${reportId}`, payload)
+    return data
+  },
+  async getGallery(params = {}) {
+    const { data } = await api.get('/admin/gallery', { params })
+    return data
+  },
+  async approvePhoto(imageId) {
+    const { data } = await api.post(`/admin/gallery/${imageId}/approve`)
+    return data
+  },
+  async rejectPhoto(imageId, reason) {
+    const { data } = await api.post(`/admin/gallery/${imageId}/reject`, { reason })
+    return data
+  },
+  async updatePhotoAssociation(imageId, payload) {
+    const { data } = await api.patch(`/admin/gallery/${imageId}`, payload)
+    return data
+  },
+  async deletePhoto(imageId) {
+    const { data } = await api.delete(`/admin/gallery/${imageId}`)
+    return data
+  },
+  async getUsers(params = {}) {
+    const { data } = await api.get('/admin/users', { params })
+    return data
+  },
+  async updateUserStatus(userId, status) {
+    const { data } = await api.patch(`/admin/users/${userId}/status`, { status })
+    return data
+  },
+  async updateUserRole(userId, role) {
+    const { data } = await api.patch(`/admin/users/${userId}/role`, { role })
     return data
   },
 }

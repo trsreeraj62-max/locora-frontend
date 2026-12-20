@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { List, Map as MapIcon, MapPin, Navigation, SlidersHorizontal, Star } from 'lucide-react'
+import { List, Map as MapIcon, MapPin, MapPinOff, Navigation, SlidersHorizontal, Star } from 'lucide-react'
 import { KERALA_CENTER } from '../data/mockData'
 import NearbyServices from './NearbyServices'
 import PlaceCard from './PlaceCard'
+import ReportLocationModal from './ReportLocationModal'
 import './ExploreMap.css'
 
 const FILTER_OPTIONS = [
@@ -54,6 +55,8 @@ export default function ExploreMap({
   selectedPlaceId,
   onSelectPlace,
   userCoords,
+  userLocationLabel,
+  focusedEvent,
 }) {
   const mapContainerRef = useRef(null)
   const mapRef = useRef(null)
@@ -62,6 +65,7 @@ export default function ExploreMap({
   const [viewMode, setViewMode] = useState('map')
   const [radiusKm, setRadiusKm] = useState(25)
   const [activeFacilities, setActiveFacilities] = useState([])
+  const [locationReportPlace, setLocationReportPlace] = useState(null)
 
   const toggleFacility = (id) => {
     setActiveFacilities((prev) =>
@@ -127,14 +131,48 @@ export default function ExploreMap({
 
     if (userCoords) {
       L.circleMarker(userCoords, {
-        radius: 8,
+        radius: 9,
         fillColor: '#28A745',
         color: '#FFFFFF',
         weight: 3,
         fillOpacity: 1,
       })
-        .bindPopup('<div style="padding:10px 12px;font-weight:700;color:#075B36;">Your Location</div>')
+        .bindPopup(
+          `<div style="padding:8px 10px;">
+            <strong style="color:#075B36;">Your Current Location (GPS)</strong>
+            ${userLocationLabel ? `<div style="font-size:12px;margin-top:2px;">${userLocationLabel}</div>` : ''}
+            <div style="font-size:11px;color:#64748B;margin-top:2px;">${userCoords[0].toFixed(5)}, ${userCoords[1].toFixed(5)}</div>
+          </div>`,
+        )
         .addTo(layer)
+    }
+
+    // Event marker when navigated from Events section with exact coordinates
+    let focusedEventCoords = null
+    if (
+      focusedEvent &&
+      Number.isFinite(Number(focusedEvent.latitude)) &&
+      Number.isFinite(Number(focusedEvent.longitude))
+    ) {
+      focusedEventCoords = [Number(focusedEvent.latitude), Number(focusedEvent.longitude)]
+      const evMarker = L.marker(focusedEventCoords, {
+        icon: createPinIcon('events', true),
+      })
+      evMarker.bindPopup(
+        `<div class="map-popup-card">
+          ${focusedEvent.image ? `<img src="${focusedEvent.image}" alt="${focusedEvent.title}" />` : ''}
+          <div class="map-popup-body">
+            <span class="map-popup-cat">Event · ${focusedEvent.district}</span>
+            <strong>${focusedEvent.title}</strong>
+            <div class="map-popup-meta">
+              <span>${focusedEvent.date}</span>
+              <span>${focusedEvent.location}</span>
+            </div>
+          </div>
+        </div>`,
+      )
+      evMarker.addTo(layer)
+      evMarker.openPopup()
     }
 
     const bounds = []
@@ -167,12 +205,17 @@ export default function ExploreMap({
       bounds.push(place.coordinates)
     })
 
-    if (bounds.length > 1) {
-      map.fitBounds(bounds, { padding: [46, 46], maxZoom: 11 })
+    if (focusedEventCoords) {
+      map.setView(focusedEventCoords, 14)
+    } else if (userCoords && bounds.length === 0) {
+      map.setView(userCoords, 13)
+    } else if (bounds.length > 1) {
+      if (userCoords) bounds.push(userCoords)
+      map.fitBounds(bounds, { padding: [46, 46], maxZoom: 12 })
     } else if (bounds.length === 1) {
-      map.setView(bounds[0], 12)
+      map.setView(bounds[0], 13)
     }
-  }, [filteredPlaces, selectedPlaceId, userCoords, onSelectPlace, viewMode])
+  }, [filteredPlaces, selectedPlaceId, userCoords, userLocationLabel, focusedEvent, onSelectPlace, viewMode])
 
   const selectedPlace = places.find((p) => p.id === selectedPlaceId)
 
@@ -289,9 +332,18 @@ export default function ExploreMap({
                         <Star size={13} fill="#D97706" color="#D97706" /> {selectedPlace.rating}
                       </span>
                     </div>
-                    <a href="#featured-destination" className="btn btn-primary btn-sm">
-                      View Details
-                    </a>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => setLocationReportPlace(selectedPlace)}
+                      >
+                        <MapPinOff size={13} /> Wrong Pin?
+                      </button>
+                      <a href="#featured-destination" className="btn btn-primary btn-sm">
+                        View Details
+                      </a>
+                    </div>
                   </div>
                 )}
               </div>
@@ -334,6 +386,12 @@ export default function ExploreMap({
           </aside>
         </div>
       </div>
+      {locationReportPlace && (
+        <ReportLocationModal
+          place={locationReportPlace}
+          onClose={() => setLocationReportPlace(null)}
+        />
+      )}
     </section>
   )
 }

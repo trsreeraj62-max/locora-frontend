@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Award,
   Bell,
   Bookmark,
+  Camera,
   CheckCircle2,
   MapPin,
+  MessageSquare,
   Star,
 } from 'lucide-react'
 import UserSidebar from '../../components/UserSidebar'
@@ -13,22 +15,103 @@ import PlaceCard from '../../components/PlaceCard'
 import TripPlannerCard from '../../components/TripPlannerCard'
 import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
-import { MOCK_USER } from '../../data/mockData'
+import { contributionsService, galleryService } from '../../services'
+import { getApiErrorMessage } from '../../services/api'
 import '../../styles/Dashboard.css'
 
+function badgeForStatus(status) {
+  if (status === 'approved') return 'badge-green'
+  if (status === 'pending' || status === 'requires_reverification') return 'badge-amber'
+  if (status === 'rejected' || status === 'outdated') return 'badge-red'
+  return 'badge-neutral'
+}
+
+function labelForStatus(status) {
+  return (
+    {
+      pending: 'Pending',
+      approved: 'Verified',
+      requires_reverification: 'Needs Re-check',
+      outdated: 'Outdated',
+      rejected: 'Rejected',
+    }[status] || status
+  )
+}
+
 export default function UserDashboardPage() {
-  const { user, logout } = useAuth()
+  const { user, isAuthenticated, isContributor, logout } = useAuth()
   const { places, savedPlaceIds, notifications, setSelectedPlaceId, notify } = useAppData()
   const navigate = useNavigate()
-  const [activeTab, setActiveTab] = useState('overview')
 
-  const profile = user || MOCK_USER
+  const [activeTab, setActiveTab] = useState('overview')
+  const [mySubmissions, setMySubmissions] = useState([])
+  const [myPhotos, setMyPhotos] = useState([])
+  const [respondingId, setRespondingId] = useState(null)
+  const [responseText, setResponseText] = useState('')
+
   const savedPlaces = places.filter((p) => savedPlaceIds.includes(p.id))
-  const mySubmissions = places.filter((p) => !p.verified || p.id <= 2)
+
+  const loadContributorData = useCallback(async () => {
+    if (!isAuthenticated || !isContributor) return
+    try {
+      const subRes = await contributionsService.getMine({ type: 'places', per_page: 30 })
+      if (Array.isArray(subRes?.data)) setMySubmissions(subRes.data)
+    } catch {
+      // Keep empty when backend offline
+    }
+    try {
+      const photoRes = await galleryService.getMine({ per_page: 30 })
+      if (Array.isArray(photoRes?.data)) setMyPhotos(photoRes.data)
+    } catch {
+      // Keep empty when backend offline
+    }
+  }, [isAuthenticated, isContributor])
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      loadContributorData()
+    }, 0)
+    return () => clearTimeout(id)
+  }, [loadContributorData])
 
   const handleLogout = async () => {
     await logout()
     navigate('/login')
+  }
+
+  const handleCorrectionResponse = async (placeId) => {
+    if (responseText.trim().length < 5) {
+      notify('Please enter at least 5 characters in your response.', 'error')
+      return
+    }
+    try {
+      await contributionsService.respondToCorrection(placeId, responseText.trim())
+      notify('Response sent for administrator review!', 'success')
+      setRespondingId(null)
+      setResponseText('')
+      loadContributorData()
+    } catch (err) {
+      notify(getApiErrorMessage(err, 'Failed to send response.'), 'error')
+    }
+  }
+
+  if (!isAuthenticated || !user) {
+    return (
+      <section className="dash-page">
+        <div className="container">
+          <div className="card" style={{ padding: 32, maxWidth: 480, margin: '40px auto', textAlign: 'center' }}>
+            <h2>Sign in to view your dashboard</h2>
+            <p className="text-muted">
+              Track your saved places, trip plans, submissions, gallery photographs, and
+              notifications.
+            </p>
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/login')}>
+              Sign In
+            </button>
+          </div>
+        </div>
+      </section>
+    )
   }
 
   return (
@@ -44,25 +127,47 @@ export default function UserDashboardPage() {
           {/* Profile Header Banner */}
           <div className="profile-banner card">
             <div className="profile-banner-left">
-              <div className="avatar-lg">{profile.avatarInitials || 'HK'}</div>
+              <div className="avatar-lg">{user.avatarInitials || 'LC'}</div>
               <div>
-                <h2>{profile.name}</h2>
+                <h2>{user.name}</h2>
                 <div className="profile-banner-meta">
                   <span className="badge badge-solid">
-                    <Award size={13} /> {profile.badge}
+                    <Award size={13} /> {user.roleLabel}
                   </span>
-                  <span>@{profile.username || 'explorer'}</span>
-                  <span>{profile.district || 'Kerala'}</span>
+                  <span>{user.email}</span>
+                  {user.district && <span>{user.district}</span>}
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => navigate('/add-place')}
-            >
-              + Add Hidden Place
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {isContributor && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => navigate('/gallery')}
+                  >
+                    <Camera size={15} /> Upload Photo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate('/add-place')}
+                  >
+                    + Add Hidden Place
+                  </button>
+                </>
+              )}
+              {user.role === 'admin' && (
+                <button
+                  type="button"
+                  className="btn btn-dark btn-sm"
+                  onClick={() => navigate('/admin')}
+                >
+                  Admin Console
+                </button>
+              )}
+            </div>
           </div>
 
           {/* 4 KPI Cards */}
@@ -70,15 +175,15 @@ export default function UserDashboardPage() {
             <div className="kpi-card card">
               <span className="kpi-icon"><MapPin size={22} /></span>
               <div>
-                <small>Total Places</small>
-                <strong>{profile.stats?.totalPlaces ?? mySubmissions.length}</strong>
+                <small>My Submissions</small>
+                <strong>{mySubmissions.length}</strong>
               </div>
             </div>
             <div className="kpi-card card">
-              <span className="kpi-icon"><Star size={22} /></span>
+              <span className="kpi-icon"><Camera size={22} /></span>
               <div>
-                <small>Total Reviews</small>
-                <strong>{profile.stats?.totalReviews ?? 34}</strong>
+                <small>Gallery Photos</small>
+                <strong>{myPhotos.length}</strong>
               </div>
             </div>
             <div className="kpi-card card">
@@ -89,29 +194,24 @@ export default function UserDashboardPage() {
               </div>
             </div>
             <div className="kpi-card card">
-              <span className="kpi-icon"><Award size={22} /></span>
+              <span className="kpi-icon"><Star size={22} /></span>
               <div>
-                <small>Contribution Score</small>
-                <strong>{profile.stats?.contributionScore ?? 1480}</strong>
+                <small>Role</small>
+                <strong style={{ fontSize: '1.05rem' }}>{user.roleLabel}</strong>
               </div>
             </div>
           </div>
 
-          {/* Active Tab Body */}
           {activeTab === 'overview' && (
             <div className="panel-card card">
-              <h3>Recent Activity</h3>
-              <div className="activity-list">
-                {(profile.recentActivity || MOCK_USER.recentActivity).map((act) => (
-                  <div key={act.id} className="activity-item">
-                    <div>
-                      <strong>{act.action} — {act.place}</strong>
-                      <small>{act.time}</small>
-                    </div>
-                    <span className="badge badge-green">{act.points}</span>
-                  </div>
-                ))}
-              </div>
+              <h3>Account Summary</h3>
+              <p className="text-muted" style={{ fontSize: '0.9rem' }}>
+                {user.role === 'admin'
+                  ? 'You have full Administrator access to verify submissions, manage location reports, approve community gallery photos, manage users, and oversee platform settings.'
+                  : user.role === 'contributor'
+                    ? 'As a Local Contributor you can submit places, businesses, and events (up to 3 photos per submission), upload gallery photographs, respond to Administrator correction requests, and report incorrect locations.'
+                    : 'As a Visitor you can browse verified places, explore the community photo gallery, find nearby essential services, save places, write reviews, plan trips, and report incorrect map locations.'}
+              </p>
             </div>
           )}
 
@@ -142,55 +242,130 @@ export default function UserDashboardPage() {
 
           {activeTab === 'places' && (
             <div className="panel-card card">
-              <h3>My Submitted Places</h3>
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Place</th>
-                      <th>District</th>
-                      <th>Hidden Score</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mySubmissions.map((p) => (
-                      <tr key={p.id}>
-                        <td><strong>{p.name}</strong></td>
-                        <td>{p.district}</td>
-                        <td>{p.hiddenScore}/100</td>
-                        <td>
-                          <span className={`badge ${p.verified ? 'badge-green' : 'badge-amber'}`}>
-                            {p.verified ? 'Verified' : 'Pending Review'}
-                          </span>
-                        </td>
+              <h3>My Submitted Places & Businesses</h3>
+              {!isContributor ? (
+                <p className="text-muted">Only Local Contributors and Administrators can submit places.</p>
+              ) : mySubmissions.length === 0 ? (
+                <p className="text-muted">No submissions yet. Use &ldquo;Add Hidden Place&rdquo; to contribute.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Place</th>
+                        <th>District</th>
+                        <th>Status</th>
+                        <th>Notes / Correction Request</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {mySubmissions.map((p) => (
+                        <tr key={p.id}>
+                          <td><strong>{p.name}</strong></td>
+                          <td>{p.district}</td>
+                          <td>
+                            <span className={`badge ${badgeForStatus(p.verification_status)}`}>
+                              {p.verification_label || labelForStatus(p.verification_status)}
+                            </span>
+                          </td>
+                          <td>
+                            {p.correction_notes ? (
+                              <div style={{ fontSize: '0.82rem' }}>
+                                <div style={{ color: '#B45309', marginBottom: 4 }}>
+                                  <strong>Admin requested correction:</strong> {p.correction_notes}
+                                </div>
+                                {respondingId === p.id ? (
+                                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                    <input
+                                      type="text"
+                                      className="form-input"
+                                      style={{ maxWidth: 260, padding: '4px 8px' }}
+                                      placeholder="Explain your fix or update..."
+                                      value={responseText}
+                                      onChange={(e) => setResponseText(e.target.value)}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary btn-sm"
+                                      onClick={() => handleCorrectionResponse(p.id)}
+                                    >
+                                      Send
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={() => {
+                                      setRespondingId(p.id)
+                                      setResponseText(p.contributor_response || '')
+                                    }}
+                                  >
+                                    <MessageSquare size={13} /> Respond
+                                  </button>
+                                )}
+                              </div>
+                            ) : p.rejection_reason ? (
+                              <small style={{ color: '#B91C1C' }}>{p.rejection_reason}</small>
+                            ) : (
+                              <small className="text-muted">—</small>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'gallery' && (
+            <div className="panel-card card">
+              <div className="flex-between" style={{ marginBottom: 14 }}>
+                <h3 style={{ margin: 0 }}>My Gallery Photographs ({myPhotos.length})</h3>
+                {isContributor && (
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/gallery')}>
+                    <Camera size={14} /> Open Gallery to Upload
+                  </button>
+                )}
               </div>
+              {myPhotos.length === 0 ? (
+                <p className="text-muted">You haven&apos;t contributed any gallery photographs yet.</p>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14 }}>
+                  {myPhotos.map((img) => (
+                    <div key={img.id} className="card" style={{ overflow: 'hidden', border: '1px solid #E2E8F0' }}>
+                      <img src={img.url} alt={img.caption || 'My photo'} style={{ width: '100%', height: 140, objectFit: 'cover' }} />
+                      <div style={{ padding: 10 }}>
+                        <small style={{ color: '#138A4B', fontWeight: 600, display: 'block' }}>
+                          {img.contribution_type_label || 'Place photograph'}
+                        </small>
+                        <strong style={{ display: 'block', fontSize: '0.86rem' }}>
+                          {img.place?.name || img.event?.title || 'LOCORA Contribution'}
+                        </strong>
+                        <span className={`badge ${badgeForStatus(img.status)}`} style={{ marginTop: 4 }}>
+                          {labelForStatus(img.status)}
+                        </span>
+                        {img.rejection_reason && (
+                          <p style={{ color: '#B91C1C', fontSize: '0.78rem', marginTop: 6, marginBottom: 0 }}>
+                            Reason: {img.rejection_reason}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           {activeTab === 'reviews' && (
             <div className="panel-card card">
               <h3>My Reviews</h3>
-              <div className="activity-list">
-                <div className="activity-item">
-                  <div>
-                    <strong>Charpa Hidden Waterfalls</strong>
-                    <small>&ldquo;Calm viewing deck early morning, clean shaded parking!&rdquo;</small>
-                  </div>
-                  <span className="badge badge-amber">★ 5.0</span>
-                </div>
-                <div className="activity-item">
-                  <div>
-                    <strong>Nalukettu Leaf Kitchen</strong>
-                    <small>&ldquo;Authentic appam and stew on fresh banana leaf.&rdquo;</small>
-                  </div>
-                  <span className="badge badge-amber">★ 4.8</span>
-                </div>
-              </div>
+              <p className="text-muted" style={{ fontSize: '0.9rem' }}>
+                Visit any verified destination page in Explore to post or edit your review.
+              </p>
             </div>
           )}
 
@@ -224,16 +399,16 @@ export default function UserDashboardPage() {
                 style={{ maxWidth: 480 }}
                 onSubmit={(e) => {
                   e.preventDefault()
-                  notify('Profile settings saved!', 'success')
+                  notify('Profile preferences saved!', 'success')
                 }}
               >
                 <div className="form-group">
                   <label className="form-label">Display Name</label>
-                  <input className="form-input" defaultValue={profile.name} />
+                  <input className="form-input" defaultValue={user.name} />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Home District</label>
-                  <input className="form-input" defaultValue={profile.district || 'Thrissur, Kerala'} />
+                  <input className="form-input" defaultValue={user.district || 'Kerala'} />
                 </div>
                 <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>
                   <CheckCircle2 size={16} /> Save Preferences
