@@ -1,9 +1,9 @@
 import { IMAGE_PATHS } from '../data/mockData'
 
 /**
- * Normalizes live Laravel backend JSON into the unified shape
- * expected by all LOCORA UI components, with safe local image
- * fallbacks whenever backend records don't have uploaded photos yet.
+ * Normalizes live Laravel backend JSON into the UI shape WITHOUT fabricating,
+ * guessing, or injecting fake opening hours, entry fees, facilities, ratings,
+ * addresses, contact numbers, or descriptions. Missing fields stay null/empty.
  */
 
 function mapCategoryBucket(rawCategory, listingType) {
@@ -27,29 +27,15 @@ function mapCategoryBucket(rawCategory, listingType) {
   return 'tourist'
 }
 
-function getImagesForPlace(raw, bucket) {
-  const apiImages = Array.isArray(raw.images)
-    ? raw.images.map((img) => (typeof img === 'string' ? img : img?.url || img?.path)).filter(Boolean)
-    : []
-  if (apiImages.length > 0) return apiImages
-
-  const nameHay = `${raw.name || ''} ${raw.category?.name || ''} ${raw.category?.slug || ''}`.toLowerCase()
-  if (nameHay.includes('waterfall') || nameHay.includes('cascade') || nameHay.includes('pool')) {
-    return [IMAGE_PATHS.waterfallMain, IMAGE_PATHS.forestStream, IMAGE_PATHS.hillsMunnar, IMAGE_PATHS.hero]
+export function formatEntryFeeLabel(entryFeeType, entryFee) {
+  if (entryFeeType === 'free') return 'Free entry'
+  if (entryFeeType === 'paid' && entryFee !== null && entryFee !== undefined && Number(entryFee) > 0) {
+    return `₹${Number(entryFee)}`
   }
-  if (nameHay.includes('view') || nameHay.includes('ridge') || nameHay.includes('hill') || nameHay.includes('munnar') || nameHay.includes('trek')) {
-    return [IMAGE_PATHS.hillsMunnar, IMAGE_PATHS.forestStream, IMAGE_PATHS.hero, IMAGE_PATHS.waterfallMain]
+  if (typeof entryFee === 'number' && entryFee > 0 && entryFeeType !== 'unknown') {
+    return `₹${entryFee}`
   }
-  if (nameHay.includes('backwater') || nameHay.includes('lake') || nameHay.includes('boat') || nameHay.includes('island')) {
-    return [IMAGE_PATHS.hero, IMAGE_PATHS.boatRace, IMAGE_PATHS.hillsMunnar, IMAGE_PATHS.forestStream]
-  }
-  if (bucket === 'food') return [IMAGE_PATHS.foodKerala, IMAGE_PATHS.hostelEco]
-  if (bucket === 'parking') return [IMAGE_PATHS.parkingNature, IMAGE_PATHS.hillsMunnar]
-  if (bucket === 'hostels') return [IMAGE_PATHS.hostelEco, IMAGE_PATHS.hillsMunnar]
-  if (bucket === 'gaming') return [IMAGE_PATHS.gamingLounge, IMAGE_PATHS.foodKerala]
-  if (bucket === 'events') return [IMAGE_PATHS.festivalKerala, IMAGE_PATHS.boatRace]
-
-  return [IMAGE_PATHS.forestStream, IMAGE_PATHS.waterfallMain, IMAGE_PATHS.hillsMunnar, IMAGE_PATHS.hero]
+  return null
 }
 
 export function normalizePlace(raw, index = 0) {
@@ -58,86 +44,129 @@ export function normalizePlace(raw, index = 0) {
   const bucket = mapCategoryBucket(raw.category, raw.listing_type)
   const subcategory =
     typeof raw.category === 'object'
-      ? raw.category?.name || 'Hidden Gem'
-      : raw.subcategory || raw.category || 'Hidden Gem'
+      ? raw.category?.name || null
+      : raw.subcategory || raw.category || null
 
-  const lat = raw.latitude ?? raw.coordinates?.[0] ?? 10.35
-  const lng = raw.longitude ?? raw.coordinates?.[1] ?? 76.35
-  const fee =
-    typeof raw.entry_fee === 'number'
-      ? raw.entry_fee === 0
-        ? 'Free entry'
-        : `₹${raw.entry_fee} per person`
-      : raw.entryFee || raw.entry_fee || 'Free entry'
+  const lat = raw.latitude !== null && raw.latitude !== undefined ? Number(raw.latitude) : null
+  const lng = raw.longitude !== null && raw.longitude !== undefined ? Number(raw.longitude) : null
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng)
 
-  const facilities = Array.isArray(raw.facilities) ? raw.facilities : []
-  const freeParking =
-    typeof raw.freeParking === 'boolean'
-      ? raw.freeParking
-      : facilities.some((f) => String(f).toLowerCase().includes('parking'))
-  const wheelchairAccessible =
-    typeof raw.wheelchairAccessible === 'boolean'
-      ? raw.wheelchairAccessible
-      : facilities.some((f) => String(f).toLowerCase().includes('wheelchair'))
+  const apiImages = Array.isArray(raw.images)
+    ? raw.images
+        .filter((img) => {
+          if (typeof img === 'string') return Boolean(img)
+          return Boolean(img?.url) && (!img.status || img.status === 'approved')
+        })
+        .map((img) => (typeof img === 'string' ? img : img.url))
+    : []
+
+  const facilities = Array.isArray(raw.facilities) ? raw.facilities.filter(Boolean) : []
+  const suitableActivities = Array.isArray(raw.suitable_activities)
+    ? raw.suitable_activities.filter(Boolean)
+    : []
+
+  const entryFeeType = raw.entry_fee_type || (raw.entry_fee > 0 ? 'paid' : 'unknown')
+  const numericFee =
+    raw.entry_fee !== null && raw.entry_fee !== undefined && raw.entry_fee !== ''
+      ? Number(raw.entry_fee)
+      : null
+
+  const reviewCount = Number(raw.reviews_count ?? raw.reviewCount ?? 0)
+  const avgRating = Number(raw.avg_rating ?? raw.rating ?? 0)
+
+  const verificationStatus = raw.verification_status || (raw.verified ? 'approved' : 'pending')
+  const verificationLabel =
+    raw.verification_label ||
+    {
+      approved: 'Verified',
+      requires_reverification: 'Needs Re-check',
+      outdated: 'Outdated',
+      rejected: 'Rejected',
+      pending: 'Pending',
+    }[verificationStatus] ||
+    'Pending'
+
+  const openStatus = raw.open_status || {
+    is_open: null,
+    status: 'unknown',
+    label: 'Hours not available',
+    timezone: 'Asia/Kolkata',
+  }
 
   return {
     id: raw.id ?? index + 1,
     slug: raw.slug || String(raw.name || 'place').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    name: raw.name || 'Unnamed Destination',
-    subtitle: raw.subtitle || `${subcategory} in ${raw.district || 'Kerala'}`,
+    categoryId: typeof raw.category === 'object' ? raw.category?.id : raw.category_id ?? null,
+    listingType: raw.listing_type || 'place',
+    name: raw.name || 'Unnamed Place',
+    subtitle: subcategory ? `${subcategory}${raw.district ? ` · ${raw.district}` : ''}` : raw.district || '',
     category: bucket,
+    categorySlug: typeof raw.category === 'object' ? raw.category?.slug || '' : '',
     subcategory,
-    district: raw.district || 'Kerala',
+    district: raw.district || null,
+    area: raw.area || null,
+    locality: raw.locality || null,
+    postalCode: raw.postal_code || null,
+    address: raw.address || null,
     distanceKm:
       typeof raw.distance_km === 'number'
         ? Number(raw.distance_km.toFixed(1))
         : typeof raw.distanceKm === 'number'
           ? raw.distanceKm
-          : Number((2.2 + (index % 7) * 2.4).toFixed(1)),
-    rating: Number(raw.avg_rating ?? raw.rating ?? 4.7),
-    reviewCount: Number(raw.reviews_count ?? raw.reviewCount ?? 0),
-    hiddenScore: Number(raw.hidden_score ?? raw.hiddenScore ?? Math.min(98, 84 + ((raw.id || index) * 3) % 14)),
-    verified:
-      typeof raw.verified === 'boolean'
-        ? raw.verified
-        : raw.verification_status === 'approved',
-    verificationStatus: raw.verification_status || (raw.verified ? 'approved' : 'pending'),
-    verificationLabel:
-      raw.verification_label ||
-      (raw.verification_status === 'approved'
-        ? 'Verified'
-        : raw.verification_status === 'requires_reverification'
-          ? 'Needs Re-check'
-          : raw.verification_status === 'outdated'
-            ? 'Outdated'
-            : raw.verification_status === 'rejected'
-              ? 'Rejected'
-              : raw.verified
-                ? 'Verified'
-                : 'Pending'),
+          : null,
+    rating: reviewCount > 0 ? Number(avgRating.toFixed(1)) : null,
+    reviewCount,
+    verified: verificationStatus === 'approved',
+    verificationStatus,
+    verificationLabel,
+    dataSource:
+      raw.data_source ||
+      (raw.external_source
+        ? 'external_osm'
+        : verificationStatus === 'approved'
+          ? 'admin_verified'
+          : 'contributor_submitted'),
+    externalSource: raw.external_source || null,
+    externalId: raw.external_id || null,
     correctionNotes: raw.correction_notes || null,
     contributorResponse: raw.contributor_response || null,
     rejectionReason: raw.rejection_reason || null,
-    featured: Boolean(raw.is_featured ?? raw.featured),
-    openNow: typeof raw.openNow === 'boolean' ? raw.openNow : true,
-    wheelchairAccessible,
-    freeParking,
-    coordinates: [Number(lat), Number(lng)],
-    address: raw.address || `${raw.district || 'Kerala'}, India`,
-    openingHours: raw.opening_hours || raw.openingHours || '07:00 AM – 06:00 PM',
-    entryFee: fee,
-    parking:
-      raw.parking ||
-      (freeParking ? 'Parking available nearby' : 'Check local roadside parking'),
-    crowdLevel: raw.crowdLevel || 'Low — Verified peaceful spot',
-    bestTime: raw.best_time_to_visit || raw.bestTime || 'October – March',
+    openNow: openStatus.is_open,
+    openStatus,
+    hoursStatus: raw.hours_status || 'unknown',
+    weeklyHours: raw.weekly_hours || null,
+    openingHours: raw.opening_hours || null,
+    entryFeeType,
+    entryFeeValue: numericFee,
+    entryFee: formatEntryFeeLabel(entryFeeType, numericFee),
+    parkingInfo: raw.parking_info || null,
+    freeParking: facilities.some((f) => String(f).toLowerCase().includes('parking')),
+    wheelchairAccessible:
+      Boolean(raw.accessibility && String(raw.accessibility).toLowerCase().includes('wheelchair')) ||
+      facilities.some((f) => String(f).toLowerCase().includes('wheelchair')),
+    accessibility: raw.accessibility || null,
+    bestTime: raw.best_time_to_visit || null,
+    visitDuration: raw.visit_duration || null,
     facilities,
-    tags: Array.isArray(raw.tags) && raw.tags.length > 0
-      ? raw.tags
-      : [subcategory, raw.district || 'Kerala', raw.verification_status === 'approved' ? 'Verified' : 'Community'],
-    description: raw.description || 'Discover this community-shared location in Kerala.',
-    images: getImagesForPlace(raw, bucket),
+    suitableActivities,
+    visitorInstructions: raw.visitor_instructions || null,
+    additionalInfo: raw.additional_info || null,
+    categoryDetails: raw.category_details || {},
+    contactPhone: raw.contact_phone || null,
+    contactEmail: raw.contact_email || null,
+    website: raw.website || null,
+    priceRange: raw.price_range || null,
+    coordinates: hasCoords ? [lat, lng] : null,
+    latitude: hasCoords ? lat : null,
+    longitude: hasCoords ? lng : null,
+    shortDescription: raw.short_description || null,
+    description: raw.description || null,
+    // Strictly real approved photographs only — NO unrelated stock photo fallbacks
+    images: apiImages,
     reviews: Array.isArray(raw.reviews) ? raw.reviews : [],
+    contributor: raw.contributor || null,
+    verifiedAt: raw.verified_at || null,
+    raw,
   }
 }
 
@@ -167,7 +196,7 @@ export function normalizeEvent(raw, index = 0) {
     ? raw.time
     : raw.start_time
       ? `${formatTime(raw.start_time)}${raw.end_time ? ` – ${formatTime(raw.end_time)}` : ''}`
-      : 'All day'
+      : 'Time not specified'
 
   const lat = raw.latitude !== null && raw.latitude !== undefined && raw.latitude !== '' ? Number(raw.latitude) : null
   const lng = raw.longitude !== null && raw.longitude !== undefined && raw.longitude !== '' ? Number(raw.longitude) : null
@@ -179,19 +208,18 @@ export function normalizeEvent(raw, index = 0) {
     status: status === 'ongoing' || status === 'past' ? status : 'upcoming',
     date: dateText,
     time: timeText,
-    location: raw.location || raw.location_name || raw.district || 'Kerala',
-    district: raw.district || 'Kerala',
+    location: raw.location || raw.location_name || raw.district || '',
+    district: raw.district || '',
     latitude: hasValidCoords ? lat : null,
     longitude: hasValidCoords ? lng : null,
     coordinates: hasValidCoords ? [lat, lng] : null,
-    description: raw.description || 'Community cultural event in Kerala.',
+    description: raw.description || '',
     image: raw.image_url || raw.image || fallbackImg,
     highlights: Array.isArray(raw.highlights) && raw.highlights.length > 0
       ? raw.highlights
       : [
-          raw.entry_fee === 0 ? 'Free community entry' : raw.entry_fee ? `Entry ₹${raw.entry_fee}` : 'Community event',
+          raw.entry_fee === 0 ? 'Free entry' : raw.entry_fee ? `Entry ₹${raw.entry_fee}` : 'Community event',
           raw.district || 'Kerala',
-          raw.is_recommended ? 'LOCORA Recommended' : 'Verified Listing',
         ],
   }
 }

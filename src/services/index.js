@@ -40,6 +40,22 @@ export const locationApi = {
     })
     return data
   },
+  async search(q, signal) {
+    const { data } = await api.get('/location/search', {
+      params: { q },
+      timeout: 12000,
+      signal,
+    })
+    return data
+  },
+  async tripRoute(waypoints, signal) {
+    const { data } = await api.post(
+      '/location/trip-route',
+      { waypoints },
+      { timeout: 14000, signal },
+    )
+    return data
+  },
 }
 
 export const placesService = {

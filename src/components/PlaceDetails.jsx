@@ -1,18 +1,23 @@
 import { useState } from 'react'
 import {
-  Award,
+  Accessibility,
+  AlertCircle,
   Bookmark,
+  Camera,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Flag,
+  Globe,
+  Info,
   MapPin,
   MapPinOff,
   ParkingCircle,
+  Phone,
   PlusCircle,
   Share2,
   Star,
   Ticket,
-  Users,
   X,
 } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
@@ -21,6 +26,7 @@ import { placesService } from '../services'
 import { getApiErrorMessage } from '../services/api'
 import PlaceGallery from './PlaceGallery'
 import ReportLocationModal from './ReportLocationModal'
+import WeeklyHoursSchedule from './WeeklyHoursSchedule'
 import './PlaceDetails.css'
 
 export default function PlaceDetails({ place }) {
@@ -32,8 +38,8 @@ export default function PlaceDetails({ place }) {
     notify,
     addReviewToPlace,
   } = useAppData()
+  const { user, isAuthenticated } = useAuth()
 
-  const { isAuthenticated } = useAuth()
   const [reportOpen, setReportOpen] = useState(false)
   const [locationReportOpen, setLocationReportOpen] = useState(false)
   const [reportReason, setReportReason] = useState('')
@@ -44,14 +50,15 @@ export default function PlaceDetails({ place }) {
 
   const isSaved = savedPlaceIds.includes(place.id)
   const inTrip = tripPlaceIds.includes(place.id)
+  const hasRealPhotos = Array.isArray(place.images) && place.images.length > 0
+  const hasCoords = Number.isFinite(Number(place.latitude)) && Number.isFinite(Number(place.longitude))
+  const categoryDetailsEntries = Object.entries(place.categoryDetails || {}).filter(([, v]) => Boolean(v))
 
   const handleShare = async () => {
-    const shareText = `${place.name} (${place.district}) — on LOCORA`
+    const shareText = `${place.name}${place.district ? ` (${place.district})` : ''} on LOCORA`
     try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(shareText)
-      }
-      notify('Destination link copied to clipboard!', 'success')
+      if (navigator.clipboard) await navigator.clipboard.writeText(shareText)
+      notify('Destination details copied to clipboard!', 'success')
     } catch {
       notify('Ready to share: ' + place.name, 'info')
     }
@@ -68,12 +75,12 @@ export default function PlaceDetails({ place }) {
           reason: reportReason.trim().slice(0, 120),
           description: reportReason.trim(),
         })
-        notify('Report submitted. An administrator will review this listing.', 'info')
+        notify('Report submitted. An Administrator will review this listing.', 'info')
       } catch (err) {
         notify(getApiErrorMessage(err, 'Could not submit report.'), 'error')
       }
     } else {
-      notify('Please sign in to submit a report for administrator review.', 'info')
+      notify('Please sign in to submit a report for Administrator review.', 'info')
     }
     setReportOpen(false)
     setReportReason('')
@@ -82,8 +89,12 @@ export default function PlaceDetails({ place }) {
   const submitReview = (e) => {
     e.preventDefault()
     if (!reviewText.trim()) return
+    if (!isAuthenticated) {
+      notify('Please sign in to post a review.', 'info')
+      return
+    }
     addReviewToPlace(place.id, {
-      author: 'Arjun Menon',
+      author: user?.name || 'Community Member',
       rating: reviewRating,
       comment: reviewText.trim(),
     })
@@ -91,109 +102,232 @@ export default function PlaceDetails({ place }) {
     setReviewRating(5)
   }
 
+  const verificationBadge =
+    place.dataSource === 'external_osm'
+      ? { cls: 'badge-neutral', text: 'External Map Data (OpenStreetMap)' }
+      : place.verificationStatus === 'approved'
+        ? { cls: 'badge-solid', text: 'Verified by Administrator' }
+        : place.verificationStatus === 'requires_reverification'
+          ? { cls: 'badge-amber', text: 'Needs Re-check' }
+          : place.verificationStatus === 'outdated'
+            ? { cls: 'badge-red', text: 'Outdated — Confirm details' }
+            : place.verificationStatus === 'rejected'
+              ? { cls: 'badge-red', text: 'Rejected' }
+              : { cls: 'badge-neutral', text: 'Pending Verification' }
+
   return (
     <section className="section" id="featured-destination">
       <div className="container">
         <div className="section-header">
           <div>
             <span className="section-kicker">
-              <Award size={14} /> Featured Destination Details
+              <Info size={14} /> Destination Details
             </span>
-            <h2 className="section-title">Spotlit Hidden Gem</h2>
+            <h2 className="section-title">{place.name}</h2>
           </div>
-          <span className="badge badge-green">
-            Updated by Kerala Local Guides
+          <span className={`badge ${verificationBadge.cls}`}>
+            <CheckCircle2 size={13} /> {verificationBadge.text}
           </span>
         </div>
 
         <div className="details-card card">
           <div className="details-grid">
-            {/* Left Gallery */}
-            <PlaceGallery key={place.id} images={place.images} alt={place.name} />
+            {/* Left Gallery — Real approved photos only (no stock fallbacks) */}
+            {hasRealPhotos ? (
+              <PlaceGallery key={place.id} images={place.images} alt={place.name} />
+            ) : (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: 280,
+                  background: '#F1F5F9',
+                  borderRadius: 16,
+                  padding: 24,
+                  color: '#64748B',
+                  textAlign: 'center',
+                }}
+              >
+                <Camera size={36} />
+                <strong style={{ marginTop: 8, color: '#334155' }}>No verified photographs uploaded yet</strong>
+                <small>LOCORA does not display unrelated stock images as actual place photos.</small>
+              </div>
+            )}
 
-            {/* Right Information */}
+            {/* Right Information — Only actual submitted/verified data */}
             <div className="details-info">
               <div className="details-badges">
-                {place.verified && (
-                  <span className="badge badge-solid">
-                    <CheckCircle2 size={13} /> Verified Place
-                  </span>
-                )}
-                <span className="badge badge-green">
-                  <Award size={13} /> Hidden Score: {place.hiddenScore}/100
+                {place.subcategory && <span className="badge badge-neutral">{place.subcategory}</span>}
+                <span className={`badge ${place.openStatus?.status === 'open' ? 'badge-green' : place.openStatus?.status === 'closed' ? 'badge-red' : 'badge-neutral'}`}>
+                  <Clock size={13} /> {place.openStatus?.label || 'Hours not available'}
                 </span>
-                <span className="badge badge-neutral">{place.subcategory || place.category}</span>
+                <span className="badge badge-neutral">
+                  {place.dataSource === 'external_osm'
+                    ? 'External map listing (OpenStreetMap)'
+                    : place.dataSource === 'admin_verified'
+                      ? 'Administrator-verified data'
+                      : 'Contributor-submitted'}
+                </span>
               </div>
 
               <h3 className="details-title">{place.name}</h3>
 
               <div className="details-meta-row">
-                <span className="details-rating">
-                  <Star size={16} fill="#D97706" color="#D97706" />
-                  <strong>{place.rating}</strong> ({place.reviewCount} reviews)
-                </span>
-                <span>
-                  <MapPin size={15} /> {place.district}, Kerala
-                </span>
-                <span>{place.distanceKm} km away</span>
-              </div>
-
-              <p className="details-desc">{place.description}</p>
-
-              {/* Category Tags */}
-              <div className="details-tags">
-                {(place.tags || []).map((tag) => (
-                  <span key={tag} className="tag-pill">
-                    #{tag}
+                {place.rating != null && place.reviewCount > 0 ? (
+                  <span className="details-rating">
+                    <Star size={16} fill="#D97706" color="#D97706" />
+                    <strong>{place.rating}</strong> ({place.reviewCount} reviews)
                   </span>
-                ))}
+                ) : (
+                  <span className="text-muted">No reviews yet</span>
+                )}
+                <span>
+                  <MapPin size={15} />{' '}
+                  {[place.locality, place.district].filter(Boolean).join(', ') || 'Location unavailable'}
+                </span>
+                {place.distanceKm !== null && <span>{place.distanceKm} km away</span>}
               </div>
 
-              {/* Practical Information Grid */}
+              {place.shortDescription && (
+                <p style={{ fontWeight: 600, color: '#1E293B', marginBottom: 6 }}>{place.shortDescription}</p>
+              )}
+              <p className="details-desc">
+                {place.description || place.shortDescription || 'Description information not available.'}
+              </p>
+
+              {/* Address */}
+              <div style={{ fontSize: '0.88rem', color: '#334155', marginBottom: 12 }}>
+                <strong>Address:</strong>{' '}
+                {place.address
+                  ? `${place.address}${place.postalCode ? `, PIN ${place.postalCode}` : ''}`
+                  : 'Address information not available'}
+                {hasCoords && (
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${place.latitude}&mlon=${place.longitude}#map=16/${place.latitude}/${place.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ marginLeft: 10, color: '#075B36', fontWeight: 600 }}
+                  >
+                    Open Map <ExternalLink size={12} style={{ verticalAlign: 'middle' }} />
+                  </a>
+                )}
+              </div>
+
+              {/* Practical Tiles (Explicit unavailable messages instead of guesses) */}
               <div className="info-tiles">
-                <div className="info-tile">
-                  <Clock size={17} />
-                  <div>
-                    <small>Opening Hours</small>
-                    <strong>{place.openingHours}</strong>
-                  </div>
-                </div>
                 <div className="info-tile">
                   <Ticket size={17} />
                   <div>
                     <small>Entry Fee</small>
-                    <strong>{place.entryFee}</strong>
+                    <strong>{place.entryFee || 'Entry fee information not available'}</strong>
+                  </div>
+                </div>
+                <div className="info-tile">
+                  <Clock size={17} />
+                  <div>
+                    <small>Visit Duration</small>
+                    <strong>{place.visitDuration || 'Not specified'}</strong>
                   </div>
                 </div>
                 <div className="info-tile">
                   <ParkingCircle size={17} />
                   <div>
                     <small>Parking</small>
-                    <strong>{place.parking}</strong>
+                    <strong>{place.parkingInfo || 'Information not provided'}</strong>
                   </div>
                 </div>
                 <div className="info-tile">
-                  <Users size={17} />
+                  <Accessibility size={17} />
                   <div>
-                    <small>Crowd Info</small>
-                    <strong>{place.crowdLevel}</strong>
+                    <small>Accessibility</small>
+                    <strong>{place.accessibility || 'Information not provided'}</strong>
                   </div>
                 </div>
               </div>
 
-              {/* Facilities */}
-              <div className="facilities-block">
-                <small>Available Facilities</small>
-                <div className="facilities-list">
-                  {(place.facilities || []).map((fac) => (
-                    <span key={fac} className="facility-tag">
-                      <CheckCircle2 size={13} /> {fac}
-                    </span>
-                  ))}
-                </div>
+              {place.bestTime && (
+                <p style={{ fontSize: '0.86rem', margin: '10px 0 0', color: '#334155' }}>
+                  <strong>Best time to visit:</strong> {place.bestTime}
+                </p>
+              )}
+
+              {/* 7-day Weekly Opening Hours */}
+              <div style={{ marginTop: 14 }}>
+                <WeeklyHoursSchedule
+                  hoursStatus={place.hoursStatus}
+                  weeklyHours={place.weeklyHours}
+                  legacyOpeningHours={place.openingHours}
+                  openStatus={place.openStatus}
+                />
               </div>
 
-              {/* Primary Action Buttons */}
+              {/* Contact & Website */}
+              <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 14, fontSize: '0.86rem' }}>
+                {place.contactPhone ? (
+                  <a href={`tel:${place.contactPhone}`} style={{ color: '#075B36', fontWeight: 600 }}>
+                    <Phone size={14} style={{ verticalAlign: 'middle' }} /> {place.contactPhone}
+                  </a>
+                ) : (
+                  <span className="text-muted">Contact information not provided</span>
+                )}
+                {place.website && (
+                  <a href={place.website} target="_blank" rel="noreferrer" style={{ color: '#075B36', fontWeight: 600 }}>
+                    <Globe size={14} style={{ verticalAlign: 'middle' }} /> Official Website <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+
+              {/* Facilities & Activities */}
+              {Array.isArray(place.facilities) && place.facilities.length > 0 && (
+                <div className="facilities-block">
+                  <small>Available Facilities</small>
+                  <div className="facilities-list">
+                    {place.facilities.map((fac) => (
+                      <span key={fac} className="facility-tag">
+                        <CheckCircle2 size={13} /> {fac}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {Array.isArray(place.suitableActivities) && place.suitableActivities.length > 0 && (
+                <div className="facilities-block" style={{ marginTop: 8 }}>
+                  <small>Suitable Activities</small>
+                  <div className="details-tags">
+                    {place.suitableActivities.map((act) => (
+                      <span key={act} className="tag-pill">{act}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {categoryDetailsEntries.length > 0 && (
+                <div style={{ marginTop: 10, fontSize: '0.85rem', color: '#334155' }}>
+                  {categoryDetailsEntries.map(([k, v]) => (
+                    <p key={k} style={{ margin: '4px 0' }}>
+                      <strong style={{ textTransform: 'capitalize' }}>{k.replace(/_/g, ' ')}:</strong> {String(v)}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {place.visitorInstructions && (
+                <div style={{ marginTop: 12, background: '#FEF3C7', color: '#92400E', padding: '10px 12px', borderRadius: 10, fontSize: '0.84rem' }}>
+                  <AlertCircle size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                  <strong>Visitor Instructions:</strong> {place.visitorInstructions}
+                </div>
+              )}
+
+              {place.additionalInfo && (
+                <p style={{ marginTop: 10, fontSize: '0.85rem', color: '#475569' }}>
+                  <strong>Additional Information:</strong> {place.additionalInfo}
+                </p>
+              )}
+
+              {/* Actions */}
               <div className="details-actions">
                 <button
                   type="button"
@@ -214,39 +348,30 @@ export default function PlaceDetails({ place }) {
                 <button type="button" className="btn btn-outline" onClick={handleShare}>
                   <Share2 size={16} /> Share
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => setLocationReportOpen(true)}
-                >
+                <button type="button" className="btn btn-outline" onClick={() => setLocationReportOpen(true)}>
                   <MapPinOff size={16} /> Report Incorrect Location
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => setReportOpen(true)}
-                >
+                <button type="button" className="btn btn-ghost" onClick={() => setReportOpen(true)}>
                   <Flag size={16} /> Report Content
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Community Reviews Strip */}
+          {/* Community Reviews */}
           <div className="reviews-strip">
             <div className="reviews-left">
               <h4>Community Reviews ({place.reviews?.length || 0})</h4>
               <div className="reviews-list">
                 {(place.reviews || []).length === 0 ? (
                   <p className="text-muted" style={{ fontSize: '0.88rem' }}>
-                    Be the first local explorer to share a tip for {place.name}.
+                    No community reviews yet for {place.name}.
                   </p>
                 ) : (
                   place.reviews.map((rev) => (
                     <div key={rev.id} className="review-item">
                       <div className="review-head">
                         <strong>{rev.author}</strong>
-                        <span className="badge badge-green">{rev.badge}</span>
                         <span className="rev-stars">{'★'.repeat(rev.rating)}</span>
                         <small>{rev.date}</small>
                       </div>
@@ -274,7 +399,7 @@ export default function PlaceDetails({ place }) {
               </div>
               <textarea
                 className="form-textarea"
-                placeholder="Share crowd tips, best time to visit, or parking notes..."
+                placeholder="Share helpful factual tips for fellow visitors..."
                 value={reviewText}
                 onChange={(e) => setReviewText(e.target.value)}
                 rows={3}
@@ -288,35 +413,27 @@ export default function PlaceDetails({ place }) {
         </div>
       </div>
 
-      {/* Report Modal */}
+      {/* Report Content Modal */}
       {reportOpen && (
         <div className="modal-backdrop" onClick={() => setReportOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="flex-between" style={{ marginBottom: 14 }}>
               <h3>Report Issue — {place.name}</h3>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                onClick={() => setReportOpen(false)}
-              >
+              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setReportOpen(false)}>
                 <X size={18} />
               </button>
             </div>
             <form onSubmit={submitReport} className="form-group" style={{ gap: 14 }}>
-              <label className="form-label">What needs administrator attention?</label>
+              <label className="form-label">What needs Administrator attention?</label>
               <textarea
                 className="form-textarea"
-                placeholder="E.g. Incorrect entry fee, temporary closure, outdated photos..."
+                placeholder="E.g. Incorrect entry fee, temporary closure, outdated details..."
                 value={reportReason}
                 onChange={(e) => setReportReason(e.target.value)}
                 required
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => setReportOpen(false)}
-                >
+                <button type="button" className="btn btn-outline" onClick={() => setReportOpen(false)}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-danger">
@@ -327,7 +444,7 @@ export default function PlaceDetails({ place }) {
           </div>
         </div>
       )}
-      {/* Incorrect Location Report Modal */}
+
       {locationReportOpen && (
         <ReportLocationModal place={place} onClose={() => setLocationReportOpen(false)} />
       )}

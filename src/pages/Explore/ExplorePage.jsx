@@ -1,15 +1,29 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Calendar, MapPin, Search } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Calendar, MapPin, MapPinPlus, Search } from 'lucide-react'
 import ExploreMap from '../../components/ExploreMap'
 import PlaceDetails from '../../components/PlaceDetails'
+import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
 
+const AREA_TABS = [
+  { id: '', label: 'All Kannur District & Kerala' },
+  { id: 'kannur', label: 'Kannur' },
+  { id: 'payyanur', label: 'Payyanur' },
+  { id: 'cherupuzha', label: 'Cherupuzha' },
+]
+
 export default function ExplorePage() {
-  const { places, events, selectedPlaceId, setSelectedPlaceId } = useAppData()
+  const { isAuthenticated, isContributor } = useAuth()
+  const { places, events, selectedPlaceId, setSelectedPlaceId, notify } = useAppData()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+
   const urlQuery = searchParams.get('q') || ''
+  const urlArea = (searchParams.get('area') || '').toLowerCase().replace('payyannur', 'payyanur')
+  const urlCatSlug = searchParams.get('category') || ''
   const eventIdParam = searchParams.get('eventId')
+
   const [query, setQuery] = useState(urlQuery)
   const [activeCategory, setActiveCategory] = useState('all')
 
@@ -25,6 +39,32 @@ export default function ExplorePage() {
       if (el) el.scrollIntoView({ behavior: 'smooth' })
     }
   }, [eventIdParam])
+
+  const setAreaParam = (areaId) => {
+    const next = new URLSearchParams(searchParams)
+    if (areaId) next.set('area', areaId)
+    else next.delete('area')
+    setSearchParams(next)
+  }
+
+  const clearCategorySlug = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('category')
+    setSearchParams(next)
+  }
+
+  const handleAddNewPlace = () => {
+    if (!isAuthenticated) {
+      notify('Please log in or register as a Local Contributor to add a new place.', 'info')
+      navigate('/login')
+      return
+    }
+    if (!isContributor) {
+      notify('Local Contributor access is required to submit new places, businesses, or events.', 'info')
+      return
+    }
+    navigate('/add-place')
+  }
 
   return (
     <div style={{ paddingTop: 18 }}>
@@ -68,20 +108,40 @@ export default function ExplorePage() {
           </div>
         )}
 
-        {eventIdParam && !focusedEvent && (
-          <div
-            className="card"
-            style={{
-              padding: '12px 16px',
-              marginBottom: 12,
-              background: '#FEF3C7',
-              color: '#92400E',
-              fontSize: '0.86rem',
-            }}
-          >
-            The requested event location could not be found.
+        {/* Area Switcher + Add New Place */}
+        <div
+          className="card"
+          style={{
+            padding: '12px 16px',
+            marginBottom: 12,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {AREA_TABS.map((t) => (
+              <button
+                key={t.id || 'all'}
+                type="button"
+                className={`filter-pill ${urlArea === t.id ? 'active' : ''}`}
+                onClick={() => setAreaParam(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+            {urlCatSlug && (
+              <button type="button" className="badge badge-green" onClick={clearCategorySlug} style={{ border: 'none', cursor: 'pointer' }}>
+                Category: {urlCatSlug.replace(/-/g, ' ')} ×
+              </button>
+            )}
           </div>
-        )}
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleAddNewPlace}>
+            <MapPinPlus size={14} /> + Add New Place
+          </button>
+        </div>
 
         <div
           className="card"
@@ -98,11 +158,14 @@ export default function ExplorePage() {
             type="text"
             className="form-input"
             style={{ border: 'none', padding: '4px 0', boxShadow: 'none' }}
-            placeholder="Search by place name, waterfall, district, or keyword..."
+            placeholder="Search Kannur, Payyanur (Payyannur), Cherupuzha, hospitals, beaches..."
             value={effectiveQuery}
             onChange={(e) => {
               setQuery(e.target.value)
-              if (urlQuery) setSearchParams({})
+              const next = new URLSearchParams(searchParams)
+              if (e.target.value) next.set('q', e.target.value)
+              else next.delete('q')
+              setSearchParams(next)
             }}
           />
           {effectiveQuery && (
@@ -111,7 +174,9 @@ export default function ExplorePage() {
               className="btn btn-ghost btn-sm"
               onClick={() => {
                 setQuery('')
-                setSearchParams({})
+                const next = new URLSearchParams(searchParams)
+                next.delete('q')
+                setSearchParams(next)
               }}
             >
               Clear
@@ -128,6 +193,8 @@ export default function ExplorePage() {
         selectedPlaceId={selectedPlaceId}
         onSelectPlace={setSelectedPlaceId}
         focusedEvent={focusedEvent}
+        areaFilter={urlArea}
+        categorySlugFilter={urlCatSlug}
       />
 
       <PlaceDetails place={selectedPlace} />

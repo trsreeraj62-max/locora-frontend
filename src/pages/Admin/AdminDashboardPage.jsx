@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import AdminSidebar from '../../components/AdminSidebar'
 import LocationCompareMap from '../../components/LocationCompareMap'
+import WeeklyHoursSchedule from '../../components/WeeklyHoursSchedule'
 import { CategoryDonutChart, PlaceStatsBarChart } from '../../components/AdminCharts'
 import { adminService } from '../../services'
 import { getApiErrorMessage } from '../../services/api'
@@ -1041,13 +1042,35 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            <p style={{ color: '#334155', fontSize: '0.9rem' }}>{inspectPlace.description}</p>
+            {inspectPlace.short_description && (
+              <p style={{ fontWeight: 600, color: '#1E293B', marginBottom: 4 }}>{inspectPlace.short_description}</p>
+            )}
+            <p style={{ color: '#334155', fontSize: '0.9rem' }}>{inspectPlace.description || 'No detailed description provided.'}</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 14 }}>
-              <div className="info-tile"><small>Address</small><strong>{inspectPlace.address || '—'}</strong></div>
-              <div className="info-tile"><small>District</small><strong>{inspectPlace.district}</strong></div>
+              <div className="info-tile"><small>Locality / District</small><strong>{[inspectPlace.locality, inspectPlace.district].filter(Boolean).join(', ') || '—'}</strong></div>
+              <div className="info-tile"><small>Address</small><strong>{inspectPlace.address ? `${inspectPlace.address}${inspectPlace.postal_code ? ` (${inspectPlace.postal_code})` : ''}` : '—'}</strong></div>
               <div className="info-tile"><small>Coordinates</small><strong>{inspectPlace.latitude}, {inspectPlace.longitude}</strong></div>
-              <div className="info-tile"><small>Contributor</small><strong>{inspectPlace.contributor?.name || '—'}</strong></div>
+              <div className="info-tile"><small>Entry Fee</small><strong>{inspectPlace.entry_fee_type === 'free' ? 'Free entry' : inspectPlace.entry_fee_type === 'paid' && inspectPlace.entry_fee ? `₹${inspectPlace.entry_fee}` : 'Not known'}</strong></div>
+              <div className="info-tile"><small>Duration / Parking</small><strong>{inspectPlace.visit_duration || '—'} / {inspectPlace.parking_info || '—'}</strong></div>
+              <div className="info-tile"><small>Contact</small><strong>{inspectPlace.contact_phone || 'Not provided'}</strong></div>
             </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <WeeklyHoursSchedule
+                hoursStatus={inspectPlace.hours_status}
+                weeklyHours={inspectPlace.weekly_hours}
+                legacyOpeningHours={inspectPlace.opening_hours}
+                openStatus={inspectPlace.open_status}
+              />
+            </div>
+
+            {(inspectPlace.accessibility || inspectPlace.visitor_instructions || inspectPlace.best_time_to_visit) && (
+              <div style={{ fontSize: '0.84rem', color: '#334155', marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {inspectPlace.best_time_to_visit && <div><strong>Best time:</strong> {inspectPlace.best_time_to_visit}</div>}
+                {inspectPlace.accessibility && <div><strong>Accessibility:</strong> {inspectPlace.accessibility}</div>}
+                {inspectPlace.visitor_instructions && <div><strong>Visitor instructions:</strong> {inspectPlace.visitor_instructions}</div>}
+              </div>
+            )}
 
             {inspectPlace.contributor_response && (
               <div style={{ background: '#F0FDF4', padding: 10, borderRadius: 10, marginBottom: 12, fontSize: '0.86rem' }}>

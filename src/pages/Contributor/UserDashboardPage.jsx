@@ -13,6 +13,8 @@ import {
 import UserSidebar from '../../components/UserSidebar'
 import PlaceCard from '../../components/PlaceCard'
 import TripPlannerCard from '../../components/TripPlannerCard'
+import AddPlaceForm from '../../components/AddPlaceForm'
+import { normalizePlace } from '../../utils/normalizeApi'
 import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
 import { contributionsService, galleryService } from '../../services'
@@ -48,6 +50,7 @@ export default function UserDashboardPage() {
   const [myPhotos, setMyPhotos] = useState([])
   const [respondingId, setRespondingId] = useState(null)
   const [responseText, setResponseText] = useState('')
+  const [editingPlace, setEditingPlace] = useState(null)
 
   const savedPlaces = places.filter((p) => savedPlaceIds.includes(p.id))
 
@@ -243,7 +246,16 @@ export default function UserDashboardPage() {
           {activeTab === 'places' && (
             <div className="panel-card card">
               <h3>My Submitted Places & Businesses</h3>
-              {!isContributor ? (
+              {editingPlace ? (
+                <AddPlaceForm
+                  editPlace={normalizePlace(editingPlace)}
+                  onCancel={() => setEditingPlace(null)}
+                  onSuccess={() => {
+                    setEditingPlace(null)
+                    loadContributorData()
+                  }}
+                />
+              ) : !isContributor ? (
                 <p className="text-muted">Only Local Contributors and Administrators can submit places.</p>
               ) : mySubmissions.length === 0 ? (
                 <p className="text-muted">No submissions yet. Use &ldquo;Add Hidden Place&rdquo; to contribute.</p>
@@ -256,6 +268,7 @@ export default function UserDashboardPage() {
                         <th>District</th>
                         <th>Status</th>
                         <th>Notes / Correction Request</th>
+                        <th>Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -310,6 +323,15 @@ export default function UserDashboardPage() {
                             ) : (
                               <small className="text-muted">—</small>
                             )}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => setEditingPlace(p)}
+                            >
+                              Edit
+                            </button>
                           </td>
                         </tr>
                       ))}

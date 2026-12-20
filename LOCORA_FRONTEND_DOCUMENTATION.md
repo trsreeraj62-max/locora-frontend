@@ -1,31 +1,10 @@
-# LOCORA — Frontend Documentation
+# LOCORA — Frontend Documentation (Updated v3.0)
 
-## 1. Overview
-The LOCORA frontend (`locora-frontend`) is a React 19 + Vite + React Router 7 + Leaflet single-page application using **LOCORA** branding consistently across `index.html`, header, footer, auth screens, dashboards, notifications, and public messages.
-
-## 2. Role Architecture (3 Roles Only)
-- **Visitor (`visitor`)** — Browse destinations, businesses, events, maps, community photo gallery, and nearby essential services; after login, access personal features (saves, reviews, trips, reports). Restricted contribution options display a clear message explaining that Local Contributor access is required.
-- **Local Contributor (`contributor`)** — Submit places, businesses, events (max 3 photos per submission), upload community gallery photographs with contribution type and preview, view submission/photo statuses, and respond to Administrator correction requests.
-- **Administrator (`admin`)** — Full verification, moderation, reporting, photo association/approval, user/role management, analytics, and settings authority.
-
-## 3. Authentication UX & Redirects
-- **`/register` (`RegisterPage.jsx`)**: Simplified form (Full Name, Email, Password, Confirm Password). No Account Type dropdown (defaults to Visitor) and no forced District field. Both password fields have `type="button"` eye icons (`Eye`/`EyeOff`) to toggle visibility without submitting. Automatically authenticates and redirects to **`/` (Home page)**.
-- **`/login` (`LoginPage.jsx`)**: Includes eye icon toggle on Password field (`type="button"`). Redirects to **`/` (Home page)** on login (Dashboards remain accessible via Navbar/profile menu).
-
-## 4. Accurate Location Detection & Optional District Selection
-- **`src/services/locationService.js`**: Uses native `navigator.geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })` for fresh GPS coordinates, then calls backend `GET /api/location/reverse-geocode` (OpenStreetMap Nominatim).
-- Never falls back to hardcoded coordinates or districts (e.g., Malappuram/Athirappilly). On GPS failure/denial, clears stale GPS state and lets the user pick a district manually, clearly labeled as `Manually selected` vs `GPS Detected`.
-- Warns when GPS accuracy is poor (> 1000m) and allows retry.
-- `HomePage.jsx` calculates real Haversine distances from active GPS or manually selected district coordinates and saves manual district preference to the backend (`PUT /api/profile`) when authenticated.
-
-## 5. Key Routes & Features
-| Route | Component | Highlights |
-|---|---|---|
-| `/` | `HomePage` | LOCORA hero, GPS detection, optional district selector, map, featured destination, events, add place, trip planner |
-| `/explore` | `ExplorePage` | Leaflet map with search, filters, `Report Incorrect Location`, and `?eventId=` event map focus |
-| `/events` | `EventsPage` | Event cards and modal with clickable **View on Map** / **Show on Map** buttons routing to `/explore?eventId=<id>` |
-| `/gallery` | `CommunityGalleryPage` | Approved photos only, filters by type/district/search, lightbox, photo reporting, **Contribute Photo** modal (type dropdown, place/event link, live preview, remove/replace, max 5MB JPG/PNG/WEBP) |
-| `/services` | `EssentialServicesPage` | Clean loading state (`"Finding nearby services..."`), `AbortController` duplicate-request prevention, retry, empty/error states, GPS or manual district/map-click origin, 5 categories (Hospitals, Petrol Stations, Parking Areas, Restaurants, Pharmacies) |
-| `/add-place` | `AddPlacePage` | Multi-step submission (max 3 photos); shows clear Visitor restriction message if not Local Contributor/Administrator |
-| `/dashboard` | `UserDashboardPage` | My Submissions (correction responses), My Gallery Photos (contribution type + status + rejection reason), Saved Places, Trips, Notifications, Settings |
-| `/admin` | `AdminDashboardPage` | Verification Queue, Location Reports, Photo Gallery (Approve/Reject/Link Association/Delete), Content Reports, Events, Users, Analytics, Settings |
+## 1. Major Components & Pages
+- **`src/components/AreaDiscoverySection.jsx`** — Reusable balanced discovery section rendered equally for **Explore Kannur**, **Explore Payyanur**, and **Explore Cherupuzha**; shows 3 cards initially per category, clear source badges (`Verified`, `Community Pending`, `External Map Data`), and **View More** routing to `/explore?area=<area>&category=<slug>`.
+- **`src/pages/Home/HomePage.jsx`** — Equal **Kannur District Focus** switcher (`All Kannur District`, `Kannur`, `Payyanur`, `Cherupuzha`), visible `+ Add New Place` CTA, real GPS detection, optional manual district preference, equal 3-area sections, map, details, events, Add Place, Trip Planner.
+- **`src/pages/Explore/ExplorePage.jsx`** & **`src/components/ExploreMap.jsx`** — Preserves `?area=`, `?category=`, `?q=` (`Payyannur` ↔ `Payyanur`), `?eventId=`, visible `+ Add New Place` button, map/list toggle.
+- **`src/components/TripPlannerCard.jsx`** — Starting location (`Use My Location` GPS or manual town/district) → ordered stops → live **OSRM** road routing with per-segment breakdown, total road distance, drive time, polyline, clearly labelled straight-line fallback, and **Quick Add Destinations** horizontal carousel with left/right arrows.
+- **`src/components/Navbar.jsx`** — Personal notifications hidden completely while logged out and cleared on logout; NO 3-line hamburger icon after the profile avatar; avatar fallback changed to `LC`.
+- **`src/pages/Register/RegisterPage.jsx`** — Interactive **Visitor** / **Local Contributor** role cards, eye-icon password toggles, full **LOCORA – User Safety, Responsibility and Participation Declaration** panel fetched from `/api/declaration`, and mandatory unchecked checkbox.
+- **`src/components/AddPlaceForm.jsx`** & **`src/components/PlaceDetails.jsx`** & **`src/components/WeeklyHoursSchedule.jsx`** — Structured Sections A–E with 7-day opening hours (`Asia/Kolkata`), map search, max 3 real photos, accurate unavailable labels, and zero guessed/fabricated details.

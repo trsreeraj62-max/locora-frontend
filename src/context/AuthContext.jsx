@@ -103,14 +103,27 @@ export function AuthProvider({ children }) {
     return { ok: false, message: res?.message || 'Unable to sign in.' }
   }
 
-  const register = async ({ name, email, password, password_confirmation, district, phone }) => {
-    // Public registration creates a Visitor account; district is optional and can be set later on Home.
+  const register = async ({
+    name,
+    email,
+    password,
+    password_confirmation,
+    role,
+    declaration_accepted,
+    declaration_version,
+    district,
+    phone,
+  }) => {
+    // Public registration allows ONLY 'visitor' or 'contributor' (backend also enforces this strictly).
+    const safeRole = role === 'contributor' ? 'contributor' : 'visitor'
     const res = await authService.register({
       name,
       email,
       password,
       password_confirmation: password_confirmation ?? password,
-      role: 'visitor',
+      role: safeRole,
+      declaration_accepted: Boolean(declaration_accepted),
+      declaration_version: declaration_version || undefined,
       district: district || undefined,
       phone: phone || undefined,
     })

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { MOCK_EVENTS, MOCK_NOTIFICATIONS, MOCK_PLACES } from '../data/mockData'
+import { MOCK_EVENTS, MOCK_PLACES } from '../data/mockData'
 import { eventsService, placesService } from '../services'
 import { normalizeEvent, normalizePlace } from '../utils/normalizeApi'
 
@@ -29,7 +29,7 @@ export function AppDataProvider({ children }) {
     }
   })
 
-  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS)
+  const [notifications, setNotifications] = useState([])
   const [toasts, setToasts] = useState([])
   const [selectedPlaceId, setSelectedPlaceId] = useState(1)
 
@@ -41,13 +41,27 @@ export function AppDataProvider({ children }) {
     }, 3200)
   }, [])
 
+  const refreshPlaces = useCallback(async () => {
+    try {
+      const res = await placesService.getAll({ per_page: 200 })
+      const rawList = Array.isArray(res) ? res : res?.data
+      if (Array.isArray(rawList) && rawList.length > 0) {
+        const normalized = rawList.map((item, idx) => normalizePlace(item, idx)).filter(Boolean)
+        setPlaces(normalized)
+        setApiConnected(true)
+      }
+    } catch {
+      // Leave current list untouched on temporary network failure
+    }
+  }, [])
+
   // Attempt live Laravel API sync once; fall back gracefully to mock data
   useEffect(() => {
     let active = true
     async function syncFromApi() {
       setLoadingPlaces(true)
       try {
-        const res = await placesService.getAll()
+        const res = await placesService.getAll({ per_page: 200 })
         const rawList = Array.isArray(res) ? res : res?.data
         if (active && Array.isArray(rawList) && rawList.length > 0) {
           const normalized = rawList.map((item, idx) => normalizePlace(item, idx)).filter(Boolean)
@@ -200,6 +214,10 @@ export function AppDataProvider({ children }) {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
   }, [])
 
+  const clearNotifications = useCallback(() => {
+    setNotifications([])
+  }, [])
+
   return (
     <AppDataContext.Provider
       value={{
@@ -219,9 +237,11 @@ export function AppDataProvider({ children }) {
         reorderTripStop,
         clearTrip,
         addSubmittedPlace,
+        refreshPlaces,
         verifyPlaceById,
         addReviewToPlace,
         markAllNotificationsRead,
+        clearNotifications,
       }}
     >
       {children}

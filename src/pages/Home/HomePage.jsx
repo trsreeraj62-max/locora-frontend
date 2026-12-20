@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { MapPin, MapPinPlus } from 'lucide-react'
 import HeroSection from '../../components/HeroSection'
+import AreaDiscoverySection from '../../components/AreaDiscoverySection'
 import ExploreMap from '../../components/ExploreMap'
 import PlaceDetails from '../../components/PlaceDetails'
 import EventSection from '../../components/EventSection'
@@ -10,13 +12,32 @@ import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
 import { KERALA_DISTRICTS, detectCurrentLocation, haversineKm } from '../../services/locationService'
 
+const FOCUS_AREAS = [
+  {
+    slug: 'kannur',
+    title: 'Explore Kannur',
+    description: 'Beaches, forts, heritage sites, healthcare, transport, dining, and local services across Kannur.',
+  },
+  {
+    slug: 'payyanur',
+    title: 'Explore Payyanur',
+    description: 'Destinations, shrines, hospitals, transport hubs, food spots, parks, and services in Payyanur (Payyannur).',
+  },
+  {
+    slug: 'cherupuzha',
+    title: 'Explore Cherupuzha',
+    description: 'Highland communities, healthcare, fuel stations, eateries, stays, and essential services around Cherupuzha.',
+  },
+]
+
 export default function HomePage() {
-  const { user, isAuthenticated, updateUserDistrict } = useAuth()
+  const { user, isAuthenticated, isContributor, updateUserDistrict } = useAuth()
   const { places, events, selectedPlaceId, setSelectedPlaceId, notify } = useAppData()
   const navigate = useNavigate()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [activeCategory, setActiveCategory] = useState('all')
+  const [activeArea, setActiveArea] = useState('') // '' = District-wide (All)
 
   // Distinct state: GPS-detected current location vs manually selected preferred district
   const [gpsLocation, setGpsLocation] = useState(null)
@@ -34,7 +55,6 @@ export default function HomePage() {
 
   const activeDistrict = manualDistrict || user?.district || ''
 
-  // Active coordinate origin strictly prefers real GPS coords over manual district center.
   const activeOrigin = useMemo(() => {
     if (gpsLocation?.latitude != null && gpsLocation?.longitude != null) {
       return [gpsLocation.latitude, gpsLocation.longitude]
@@ -46,7 +66,6 @@ export default function HomePage() {
     return null
   }, [gpsLocation, activeDistrict])
 
-  // Recalculate true Haversine distances whenever active origin coordinates change.
   const placesWithDistances = useMemo(() => {
     if (!activeOrigin) return places
     return places.map((p) => {
@@ -103,7 +122,6 @@ export default function HomePage() {
       scrollToExplore()
     } catch (err) {
       if (err?.code === 'CANCELLED') return
-      // NEVER leave an old GPS location displayed as newly detected after failure
       setGpsLocation(null)
       setLocationError(err?.message || 'Unable to detect your current location.')
       notify(err?.message || 'Location detection failed.', 'error')
@@ -114,7 +132,6 @@ export default function HomePage() {
 
   const handleSelectDistrict = async (districtName) => {
     setManualDistrict(districtName)
-    // Selecting a district manually does NOT pretend to be GPS-detected location
     setGpsLocation(null)
     setLocationError('')
     try {
@@ -131,13 +148,36 @@ export default function HomePage() {
       try {
         await updateUserDistrict(districtName)
       } catch {
-        // Keep local preference even if profile update temporarily fails
+        // Ignore temporary profile errors
       }
     }
     if (districtName) {
       notify(`District set manually to ${districtName}.`, 'info')
     }
   }
+
+  const handleAddNewPlaceClick = () => {
+    if (!isAuthenticated) {
+      notify('Please log in or register as a Local Contributor to add a new place.', 'info')
+      navigate('/login')
+      return
+    }
+    if (!isContributor) {
+      notify('Local Contributor access is required to submit new places, businesses, or events.', 'info')
+      return
+    }
+    navigate('/add-place')
+  }
+
+  const handleSelectAreaCardPlace = (place) => {
+    setSelectedPlaceId(place.id)
+    const el = document.getElementById('featured-destination')
+    if (el) el.scrollIntoView({ behavior: 'smooth' })
+  }
+
+  const visibleAreas = activeArea
+    ? FOCUS_AREAS.filter((a) => a.slug === activeArea)
+    : FOCUS_AREAS
 
   return (
     <>
@@ -155,6 +195,60 @@ export default function HomePage() {
         onSelectDistrict={handleSelectDistrict}
       />
 
+      {/* Equal Area Discovery Bar: Kannur District-wide + Kannur + Payyanur + Cherupuzha */}
+      <section className="section-sm" style={{ paddingBottom: 0 }}>
+        <div className="container">
+          <div
+            className="card"
+            style={{
+              padding: '14px 18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: '0.88rem', color: '#075B36' }}>
+                <MapPin size={16} /> Kannur District Focus:
+              </span>
+              {[
+                { id: '', label: 'All Kannur District' },
+                { id: 'kannur', label: 'Kannur' },
+                { id: 'payyanur', label: 'Payyanur' },
+                { id: 'cherupuzha', label: 'Cherupuzha' },
+              ].map((tab) => (
+                <button
+                  key={tab.id || 'all'}
+                  type="button"
+                  className={`filter-pill ${activeArea === tab.id ? 'active' : ''}`}
+                  onClick={() => setActiveArea(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleAddNewPlaceClick}>
+              <MapPinPlus size={15} /> + Add New Place
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Three Equal-Importance Local Discovery Sections */}
+      {visibleAreas.map((area) => (
+        <AreaDiscoverySection
+          key={area.slug}
+          areaSlug={area.slug}
+          title={area.title}
+          description={area.description}
+          places={placesWithDistances}
+          onSelectPlace={handleSelectAreaCardPlace}
+          onAddNewPlace={handleAddNewPlaceClick}
+        />
+      ))}
+
       <ExploreMap
         places={placesWithDistances}
         activeCategory={activeCategory}
@@ -164,6 +258,7 @@ export default function HomePage() {
         onSelectPlace={setSelectedPlaceId}
         userCoords={gpsLocation ? [gpsLocation.latitude, gpsLocation.longitude] : null}
         userLocationLabel={gpsLocation?.label || null}
+        areaFilter={activeArea}
       />
 
       <PlaceDetails place={featuredPlace} />
@@ -186,7 +281,7 @@ export default function HomePage() {
       {/* Trip Planner Showcase */}
       <section className="section-sm" id="trip-planner">
         <div className="container">
-          <TripPlannerCard />
+          <TripPlannerCard areaFilter={activeArea} />
         </div>
       </section>
 
@@ -236,18 +331,20 @@ export default function HomePage() {
               >
                 Essential Services
               </button>
-              <button
-                type="button"
-                className="btn"
-                style={{
-                  background: 'rgba(255,255,255,0.16)',
-                  color: '#fff',
-                  borderColor: 'rgba(255,255,255,0.35)',
-                }}
-                onClick={() => navigate('/dashboard')}
-              >
-                My Dashboard
-              </button>
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    background: 'rgba(255,255,255,0.16)',
+                    color: '#fff',
+                    borderColor: 'rgba(255,255,255,0.35)',
+                  }}
+                  onClick={() => navigate('/dashboard')}
+                >
+                  My Dashboard
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -57,6 +57,8 @@ export default function ExploreMap({
   userCoords,
   userLocationLabel,
   focusedEvent,
+  areaFilter = '',
+  categorySlugFilter = '',
 }) {
   const mapContainerRef = useRef(null)
   const mapRef = useRef(null)
@@ -74,22 +76,30 @@ export default function ExploreMap({
   }
 
   const filteredPlaces = useMemo(() => {
+    const normArea = areaFilter ? areaFilter.toLowerCase().replace('payyannur', 'payyanur') : ''
     return places.filter((p) => {
+      if (normArea && (p.area || '').toLowerCase() !== normArea) {
+        return false
+      }
+      if (categorySlugFilter && (p.categorySlug || '').toLowerCase() !== categorySlugFilter.toLowerCase()) {
+        return false
+      }
       if (activeCategory !== 'all' && activeCategory !== 'more' && p.category !== activeCategory) {
         return false
       }
       if (searchQuery?.trim()) {
-        const q = searchQuery.toLowerCase()
-        const hay = `${p.name} ${p.district} ${p.subcategory} ${p.description} ${(p.tags || []).join(' ')}`.toLowerCase()
-        if (!hay.includes(q)) return false
+        const q = searchQuery.toLowerCase().trim()
+        const qNorm = q.replace('payyannur', 'payyanur')
+        const hay = `${p.name} ${p.district || ''} ${p.locality || ''} ${p.area || ''} ${p.subcategory || ''} ${p.description || ''} ${p.shortDescription || ''}`.toLowerCase()
+        if (!hay.includes(q) && !hay.includes(qNorm)) return false
       }
-      if (p.distanceKm > radiusKm) return false
-      if (activeFacilities.includes('open_now') && !p.openNow) return false
+      if (p.distanceKm !== null && p.distanceKm > radiusKm) return false
+      if (activeFacilities.includes('open_now') && p.openNow !== true) return false
       if (activeFacilities.includes('wheelchair') && !p.wheelchairAccessible) return false
       if (activeFacilities.includes('free_parking') && !p.freeParking) return false
       return true
     })
-  }, [places, activeCategory, searchQuery, radiusKm, activeFacilities])
+  }, [places, areaFilter, categorySlugFilter, activeCategory, searchQuery, radiusKm, activeFacilities])
 
   // Initialize Leaflet Map once
   useEffect(() => {
@@ -190,9 +200,8 @@ export default function ExploreMap({
             <span class="map-popup-cat">${place.subcategory || place.category} · ${place.district}</span>
             <strong>${place.name}</strong>
             <div class="map-popup-meta">
-              <span>★ ${place.rating}</span>
-              <span>Hidden ${place.hiddenScore}/100</span>
-              <span>${place.distanceKm} km</span>
+              ${place.rating !== null && place.reviewCount > 0 ? `<span>★ ${place.rating}</span>` : '<span>No reviews</span>'}
+              ${place.distanceKm !== null ? `<span>${place.distanceKm} km</span>` : ''}
             </div>
           </div>
         </div>
@@ -321,15 +330,19 @@ export default function ExploreMap({
                 {/* Selected Mini Banner */}
                 {selectedPlace && (
                   <div className="map-selected-strip">
-                    <img src={selectedPlace.images?.[0]} alt={selectedPlace.name} />
+                    {selectedPlace.images?.[0] && (
+                      <img src={selectedPlace.images[0]} alt={selectedPlace.name} />
+                    )}
                     <div className="mss-info">
-                      <span className="badge badge-green">
-                        Hidden Score {selectedPlace.hiddenScore}
+                      <span className={`badge ${selectedPlace.verified ? 'badge-green' : 'badge-neutral'}`}>
+                        {selectedPlace.verificationLabel || 'Pending'}
                       </span>
                       <strong>{selectedPlace.name}</strong>
                       <span className="mss-meta">
-                        <MapPin size={13} /> {selectedPlace.district} ·{' '}
-                        <Star size={13} fill="#D97706" color="#D97706" /> {selectedPlace.rating}
+                        <MapPin size={13} /> {[selectedPlace.locality, selectedPlace.district].filter(Boolean).join(', ')}
+                        {selectedPlace.rating !== null && selectedPlace.reviewCount > 0 && (
+                          <> · <Star size={13} fill="#D97706" color="#D97706" /> {selectedPlace.rating}</>
+                        )}
                       </span>
                     </div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

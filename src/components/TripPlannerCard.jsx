@@ -1,35 +1,38 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 import {
   ArrowDown,
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
+  LocateFixed,
   MapPin,
   Plus,
   Route,
   Save,
   Trash2,
 } from 'lucide-react'
-import { KERALA_CENTER } from '../data/mockData'
+import { locationApi } from '../services'
+import { KERALA_DISTRICTS, detectCurrentLocation, haversineKm } from '../services/locationService'
 import { useAppData } from '../context/AppDataContext'
 import './TripPlannerCard.css'
 
-// Haversine helper to calculate realistic straight-line road estimate between stops
-function calcDistanceKm(a, b) {
-  if (!a?.coordinates || !b?.coordinates) return 0
-  const toRad = (v) => (v * Math.PI) / 180
-  const R = 6371
-  const dLat = toRad(b.coordinates[0] - a.coordinates[0])
-  const dLng = toRad(b.coordinates[1] - a.coordinates[1])
-  const lat1 = toRad(a.coordinates[0])
-  const lat2 = toRad(b.coordinates[0])
-  const x =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2
-  return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x)) * 1.28 // road factor
-}
+const FOCUS_AREA_ORIGINS = [
+  { id: 'area:kannur', label: 'Kannur Town (manual)', lat: 11.8745, lng: 75.3704 },
+  { id: 'area:payyanur', label: 'Payyanur Town (manual)', lat: 12.1045, lng: 75.2060 },
+  { id: 'area:cherupuzha', label: 'Cherupuzha Town (manual)', lat: 12.2738, lng: 75.3578 },
+  ...KERALA_DISTRICTS.filter((d) => d.name !== 'Kannur').map((d) => ({
+    id: `dist:${d.name}`,
+    label: `${d.name} (manual)`,
+    lat: d.lat,
+    lng: d.lng,
+  })),
+]
 
-export default function TripPlannerCard() {
+export default function TripPlannerCard({ areaFilter = '' }) {
   const {
     places,
     tripPlaceIds,
@@ -38,6 +41,18 @@ export default function TripPlannerCard() {
     clearTrip,
     notify,
   } = useAppData()
+
+  // Starting location (actual GPS OR explicit manual start — NEVER invented silently)
+  const [startPoint, setStartPoint] = useState(null) // { label, lat, lng, source: 'gps' | 'manual' }
+  const [locatingStart, setLocatingStart] = useState(false)
+  const [routeData, setRouteData] = useState(null) // { source, total_distance_km, total_duration_minutes, segments, geometry }
+  const [routeError, setRouteError] = useState('')
+  const [calculatingRoute, setCalculatingRoute] = useState(false)
+
+  // Quick Add horizontal carousel controls
+  const carouselRef = useRef(null)
+  const [canScrollLeft, setCanScrollLeft] = useState(false)
+  const [canScrollRight, setCanScrollRight] = useState(false)
 
   const mapBoxRef = useRef(null)
   const mapRef = useRef(null)
@@ -48,31 +63,153 @@ export default function TripPlannerCard() {
     [places, tripPlaceIds],
   )
 
-  const availableToAdd = useMemo(
-    () => places.filter((p) => !tripPlaceIds.includes(p.id)).slice(0, 4),
-    [places, tripPlaceIds],
+  const availableToAdd = useMemo(() => {
+    const base = places.filter((p) => !tripPlaceIds.includes(p.id) && p.coordinates)
+    if (!areaFilter) return base.slice(0, 24)
+    const matching = base.filter((p) => (p.area || '').toLowerCase() === areaFilter.toLowerCase())
+    return (matching.length > 0 ? matching : base).slice(0, 24)
+  }, [places, tripPlaceIds, areaFilter])
+
+  // Build ordered waypoints: [Start (if selected), Stop 1, Stop 2, ..., Final]
+  const waypoints = useMemo(() => {
+    const list = []
+    if (startPoint) {
+      list.push({
+        label: startPoint.label,
+        lat: startPoint.lat,
+        lng: startPoint.lng,
+        isStart: true,
+      })
+    }
+    tripPlaces.forEach((p) => {
+      if (p.coordinates) {
+        list.push({
+          label: p.name,
+          lat: p.coordinates[0],
+          lng: p.coordinates[1],
+          isStart: false,
+        })
+      }
+    })
+    return list
+  }, [startPoint, tripPlaces])
+
+  // Straight-line Haversine fallback segments (clearly labeled if OSRM is unavailable)
+  const straightSegments = useMemo(() => {
+    const segs = []
+    for (let i = 0; i < waypoints.length - 1; i += 1) {
+      const km = haversineKm(
+        waypoints[i].lat,
+        waypoints[i].lng,
+        waypoints[i + 1].lat,
+        waypoints[i + 1].lng,
+      )
+      segs.push({
+        from: waypoints[i].label,
+        to: waypoints[i + 1].label,
+        distance_km: km ?? 0,
+      })
+    }
+    return segs
+  }, [waypoints])
+
+  const straightTotalKm = useMemo(
+    () => Number(straightSegments.reduce((acc, s) => acc + s.distance_km, 0).toFixed(1)),
+    [straightSegments],
   )
 
-  const totalDistanceKm = useMemo(() => {
-    let sum = 0
-    for (let i = 0; i < tripPlaces.length - 1; i += 1) {
-      sum += calcDistanceKm(tripPlaces[i], tripPlaces[i + 1])
+  // Call live OSRM routing proxy whenever waypoints change
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+    const id = setTimeout(async () => {
+      if (waypoints.length < 2) {
+        if (active) {
+          setRouteData(null)
+          setRouteError('')
+        }
+        return
+      }
+      setCalculatingRoute(true)
+      setRouteError('')
+      try {
+        const res = await locationApi.tripRoute(
+          waypoints.map((w) => ({ lat: w.lat, lng: w.lng })),
+          controller.signal,
+        )
+        if (active && res?.data) {
+          setRouteData(res.data)
+        }
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return
+        if (active) {
+          setRouteData(null)
+          setRouteError('Road routing is temporarily unavailable — showing straight-line approximation below.')
+        }
+      } finally {
+        if (active) setCalculatingRoute(false)
+      }
+    }, 150)
+
+    return () => {
+      active = false
+      clearTimeout(id)
+      controller.abort()
     }
-    return Math.round(sum)
-  }, [tripPlaces])
+  }, [waypoints])
 
-  const estHours = Math.max(1, Math.round((totalDistanceKm / 42) * 10) / 10)
+  const handleUseGpsStart = async () => {
+    if (locatingStart) return
+    setLocatingStart(true)
+    try {
+      const detected = await detectCurrentLocation()
+      setStartPoint({
+        label: `My Location (${detected.label})`,
+        lat: detected.latitude,
+        lng: detected.longitude,
+        source: 'gps',
+      })
+      notify(`Starting point set to your GPS location: ${detected.label}`, 'success')
+    } catch (err) {
+      notify(err?.message || 'Unable to detect starting location. Please pick one manually.', 'error')
+    } finally {
+      setLocatingStart(false)
+    }
+  }
 
+  // Update Quick Add carousel arrow states
+  const syncCarouselArrows = () => {
+    const el = carouselRef.current
+    if (!el) return
+    setCanScrollLeft(el.scrollLeft > 4)
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4)
+  }
+
+  useEffect(() => {
+    const id = setTimeout(syncCarouselArrows, 60)
+    window.addEventListener('resize', syncCarouselArrows)
+    return () => {
+      clearTimeout(id)
+      window.removeEventListener('resize', syncCarouselArrows)
+    }
+  }, [availableToAdd.length])
+
+  const scrollCarousel = (dir) => {
+    const el = carouselRef.current
+    if (!el) return
+    el.scrollBy({ left: dir * 260, behavior: 'smooth' })
+  }
+
+  // Leaflet map initialization
   useEffect(() => {
     if (!mapBoxRef.current || mapRef.current) return
     const map = L.map(mapBoxRef.current, {
-      center: KERALA_CENTER,
-      zoom: 8,
+      center: [12.05, 75.32],
+      zoom: 9,
       scrollWheelZoom: false,
     })
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      className: 'kerala-map-tiles',
+      attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map)
     layerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
@@ -85,6 +222,7 @@ export default function TripPlannerCard() {
     }
   }, [])
 
+  // Update markers and road polyline
   useEffect(() => {
     const map = mapRef.current
     const layer = layerRef.current
@@ -92,39 +230,67 @@ export default function TripPlannerCard() {
     layer.clearLayers()
 
     const pts = []
+    if (startPoint) {
+      const sp = [startPoint.lat, startPoint.lng]
+      pts.push(sp)
+      const startIcon = L.divIcon({
+        className: 'custom-locora-marker',
+        iconSize: [30, 30],
+        iconAnchor: [15, 15],
+        html: `<div class="trip-num-pin" style="background:#0F172A;">S</div>`,
+      })
+      L.marker(sp, { icon: startIcon })
+        .bindPopup(`<strong>Start:</strong> ${startPoint.label}`)
+        .addTo(layer)
+    }
+
     tripPlaces.forEach((p, idx) => {
       if (!p.coordinates) return
       pts.push(p.coordinates)
       const icon = L.divIcon({
         className: 'custom-locora-marker',
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
+        iconSize: [30, 30],
+        iconAnchor: [15, 15],
         html: `<div class="trip-num-pin">${idx + 1}</div>`,
       })
       L.marker(p.coordinates, { icon })
-        .bindPopup(`<div style="padding:8px 12px"><strong>${idx + 1}. ${p.name}</strong><br/><small>${p.district}</small></div>`)
+        .bindPopup(`<div style="padding:6px 10px"><strong>${idx + 1}. ${p.name}</strong><br/><small>${[p.locality, p.district].filter(Boolean).join(', ')}</small></div>`)
         .addTo(layer)
     })
 
-    if (pts.length > 1) {
-      L.polyline(pts, {
-        color: '#075B36',
-        weight: 4,
-        dashArray: '8, 8',
-      }).addTo(layer)
-      map.fitBounds(pts, { padding: [38, 38], maxZoom: 11 })
-    } else if (pts.length === 1) {
-      map.setView(pts[0], 11)
+    if (routeData?.geometry?.length > 1) {
+      L.polyline(routeData.geometry, { color: '#075B36', weight: 4 }).addTo(layer)
+    } else if (pts.length > 1) {
+      L.polyline(pts, { color: '#D97706', weight: 3, dashArray: '8, 8' }).addTo(layer)
     }
-  }, [tripPlaces])
+
+    if (pts.length > 1) {
+      map.fitBounds(pts, { padding: [38, 38], maxZoom: 12 })
+    } else if (pts.length === 1) {
+      map.setView(pts[0], 12)
+    }
+  }, [startPoint, tripPlaces, routeData])
 
   const handleSavePlan = () => {
     localStorage.setItem('locora_saved_trip_snapshot', JSON.stringify(tripPlaceIds))
-    notify('Trip plan saved to your browser profile!', 'success')
+    notify('Trip plan saved!', 'success')
   }
 
-  const handleDownloadPdf = () => {
-    window.print()
+  const displaySegments = routeData?.segments
+    ? routeData.segments.map((seg, i) => ({
+        from: waypoints[i]?.label || `Stop ${i}`,
+        to: waypoints[i + 1]?.label || `Stop ${i + 1}`,
+        distance_km: seg.distance_km,
+        duration_minutes: seg.duration_minutes,
+        isRoad: true,
+      }))
+    : straightSegments.map((s) => ({ ...s, isRoad: false }))
+
+  const formatDuration = (mins) => {
+    if (!Number.isFinite(mins)) return '—'
+    const h = Math.floor(mins / 60)
+    const m = Math.round(mins % 60)
+    return h > 0 ? `${h}h ${m}m` : `${m} min`
   }
 
   return (
@@ -134,7 +300,7 @@ export default function TripPlannerCard() {
           <span className="section-kicker">
             <Route size={14} /> Smart Itinerary Builder
           </span>
-          <h3>Kerala Trip Planner</h3>
+          <h3>LOCORA Trip Planner</h3>
         </div>
         <div className="trip-head-btns no-print">
           <button type="button" className="btn btn-outline btn-sm" onClick={clearTrip}>
@@ -143,72 +309,116 @@ export default function TripPlannerCard() {
           <button type="button" className="btn btn-light btn-sm" onClick={handleSavePlan}>
             <Save size={15} /> Save Plan
           </button>
-          <button type="button" className="btn btn-dark btn-sm" onClick={handleDownloadPdf}>
+          <button type="button" className="btn btn-dark btn-sm" onClick={() => window.print()}>
             <Download size={15} /> Download PDF
           </button>
         </div>
+      </div>
+
+      {/* Starting Location Controls */}
+      <div className="no-print" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: 12, background: '#F8FAFC', borderRadius: 12 }}>
+        <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>Starting Location:</strong>
+        <button type="button" className="btn btn-primary btn-sm" onClick={handleUseGpsStart} disabled={locatingStart}>
+          <LocateFixed size={14} /> {locatingStart ? 'Detecting...' : 'Use My Location'}
+        </button>
+        <select
+          className="form-select"
+          style={{ width: 'auto', minWidth: 200, padding: '5px 10px' }}
+          value=""
+          onChange={(e) => {
+            const match = FOCUS_AREA_ORIGINS.find((o) => o.id === e.target.value)
+            if (match) setStartPoint({ label: match.label, lat: match.lat, lng: match.lng, source: 'manual' })
+          }}
+        >
+          <option value="">Choose manual start...</option>
+          {FOCUS_AREA_ORIGINS.map((o) => (
+            <option key={o.id} value={o.id}>{o.label}</option>
+          ))}
+        </select>
+        {startPoint && (
+          <span className="badge badge-green">
+            {startPoint.source === 'gps' ? 'GPS' : 'Manual'}: {startPoint.label}
+            <button
+              type="button"
+              onClick={() => setStartPoint(null)}
+              style={{ marginLeft: 6, border: 'none', background: 'transparent', cursor: 'pointer', color: 'inherit', fontWeight: 800 }}
+              aria-label="Clear starting location"
+            >
+              ×
+            </button>
+          </span>
+        )}
       </div>
 
       {/* Trip Metrics */}
       <div className="trip-metrics">
         <div className="metric-box">
           <small>Destinations</small>
-          <strong>{tripPlaces.length} Stops</strong>
+          <strong>{tripPlaces.length} Stops{startPoint ? ' (+ Start)' : ''}</strong>
         </div>
         <div className="metric-box">
-          <small>Total Distance</small>
-          <strong>{totalDistanceKm} km</strong>
-        </div>
-        <div className="metric-box">
-          <small>Estimated Travel Time</small>
+          <small>{routeData ? 'Total Road Distance' : 'Straight-Line Approximation'}</small>
           <strong>
-            <Clock size={14} /> {estHours} hrs
+            {calculatingRoute
+              ? 'Calculating...'
+              : waypoints.length < 2
+                ? '0 km'
+                : routeData
+                  ? `${routeData.total_distance_km} km`
+                  : `~${straightTotalKm} km`}
+          </strong>
+        </div>
+        <div className="metric-box">
+          <small>Estimated Drive Time</small>
+          <strong>
+            <Clock size={14} />{' '}
+            {calculatingRoute
+              ? 'Calculating...'
+              : routeData
+                ? formatDuration(routeData.total_duration_minutes)
+                : 'Unavailable'}
           </strong>
         </div>
       </div>
 
+      {routeError && (
+        <div style={{ background: '#FEF3C7', color: '#92400E', padding: '8px 12px', borderRadius: 10, fontSize: '0.82rem', marginBottom: 12 }}>
+          {routeError}
+        </div>
+      )}
+
       <div className="trip-grid">
-        {/* Ordered Stops */}
         <div className="trip-stops-col">
           <h4>Visit Order</h4>
           {tripPlaces.length === 0 ? (
             <div className="state-box" style={{ padding: 24 }}>
               <MapPin size={24} />
-              <p>Your plan is empty. Add destinations below!</p>
+              <p>Your plan is empty. Add destinations from Quick Add below!</p>
             </div>
           ) : (
             <div className="trip-stops-list">
               {tripPlaces.map((place, index) => (
                 <div key={place.id} className="trip-stop-item">
                   <span className="stop-order">{index + 1}</span>
-                  <img src={place.images?.[0]} alt={place.name} />
+                  {place.images?.[0] ? (
+                    <img src={place.images[0]} alt={place.name} />
+                  ) : (
+                    <div style={{ width: 48, height: 48, borderRadius: 8, background: '#E2E8F0', display: 'grid', placeItems: 'center', color: '#64748B', flexShrink: 0 }}>
+                      <MapPin size={16} />
+                    </div>
+                  )}
                   <div className="stop-info">
                     <strong>{place.name}</strong>
-                    <span>{place.district} · Hidden Score {place.hiddenScore}</span>
+                    <span>{[place.locality, place.district].filter(Boolean).join(', ')}</span>
                   </div>
                   <div className="stop-controls no-print">
-                    <button
-                      type="button"
-                      onClick={() => reorderTripStop(index, -1)}
-                      disabled={index === 0}
-                      aria-label="Move up"
-                    >
+                    <button type="button" onClick={() => reorderTripStop(index, -1)} disabled={index === 0} aria-label="Move up">
                       <ArrowUp size={14} />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => reorderTripStop(index, 1)}
-                      disabled={index === tripPlaces.length - 1}
-                      aria-label="Move down"
-                    >
+                    <button type="button" onClick={() => reorderTripStop(index, 1)} disabled={index === tripPlaces.length - 1} aria-label="Move down">
                       <ArrowDown size={14} />
                     </button>
-                    <button
-                      type="button"
-                      className="del"
-                      onClick={() => toggleTripPlace(place.id)}
-                      aria-label="Remove stop"
-                    >
+                    <button type="button" className="del" onClick={() => toggleTripPlace(place.id)} aria-label="Remove stop">
                       <Trash2 size={14} />
                     </button>
                   </div>
@@ -217,16 +427,73 @@ export default function TripPlannerCard() {
             </div>
           )}
 
+          {/* Individual Segment Breakdown */}
+          {displaySegments.length > 0 && (
+            <div style={{ marginTop: 14, padding: 12, border: '1px solid #E2E8F0', borderRadius: 12, background: '#F8FAFC' }}>
+              <strong style={{ fontSize: '0.84rem', display: 'block', marginBottom: 6 }}>
+                Route Segments ({routeData ? 'Road distance via OSRM' : 'Straight-line approx.'})
+              </strong>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.8rem', color: '#334155' }}>
+                {displaySegments.map((seg, i) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                    <span>{seg.from} → {seg.to}</span>
+                    <strong style={{ whiteSpace: 'nowrap' }}>
+                      {seg.isRoad ? `${seg.distance_km} km` : `~${seg.distance_km} km`}
+                      {seg.duration_minutes != null ? ` (${formatDuration(seg.duration_minutes)})` : ''}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Quick Add Destinations Horizontal Carousel with Arrows */}
           {availableToAdd.length > 0 && (
-            <div className="quick-add-box no-print">
-              <small>Quick Add Destinations</small>
-              <div className="quick-add-chips">
+            <div className="quick-add-box no-print" style={{ marginTop: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <small style={{ fontWeight: 700 }}>Quick Add Destinations ({availableToAdd.length})</small>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => scrollCarousel(-1)}
+                    disabled={!canScrollLeft}
+                    aria-label="Scroll left"
+                    style={{ padding: '4px 8px' }}
+                  >
+                    <ChevronLeft size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => scrollCarousel(1)}
+                    disabled={!canScrollRight}
+                    aria-label="Scroll right"
+                    style={{ padding: '4px 8px' }}
+                  >
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+              </div>
+              <div
+                ref={carouselRef}
+                onScroll={syncCarouselArrows}
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  overflowX: 'auto',
+                  scrollBehavior: 'smooth',
+                  paddingBottom: 6,
+                  scrollbarWidth: 'thin',
+                }}
+              >
                 {availableToAdd.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     className="btn btn-outline btn-sm"
                     onClick={() => toggleTripPlace(p.id)}
+                    style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                   >
                     <Plus size={13} /> {p.name}
                   </button>
@@ -236,7 +503,6 @@ export default function TripPlannerCard() {
           )}
         </div>
 
-        {/* Route Map */}
         <div className="trip-map-col">
           <div ref={mapBoxRef} className="trip-leaflet-map" />
         </div>

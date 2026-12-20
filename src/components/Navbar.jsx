@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   Bell,
   ChevronDown,
@@ -9,11 +9,9 @@ import {
   LogIn,
   LogOut,
   MapPinPlus,
-  Menu,
   Search,
   ShieldCheck,
   User,
-  X,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useAppData } from '../context/AppDataContext'
@@ -21,11 +19,12 @@ import NotificationPanel from './NotificationPanel'
 import './Navbar.css'
 
 export default function Navbar() {
-  const { user, isAdmin, logout } = useAuth()
-  const { notifications, markAllNotificationsRead, apiConnected } = useAppData()
+  const { user, isAuthenticated, isAdmin, logout } = useAuth()
+  const { notifications, markAllNotificationsRead, clearNotifications, apiConnected } = useAppData()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const isAuthPage = /^\/(login|register)\/?$/.test(pathname)
 
-  const [mobileOpen, setMobileOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -33,7 +32,7 @@ export default function Navbar() {
   const [quickQuery, setQuickQuery] = useState('')
 
   const navRef = useRef(null)
-  const unreadCount = notifications.filter((n) => n.unread).length
+  const unreadCount = isAuthenticated ? notifications.filter((n) => n.unread).length : 0
 
   useEffect(() => {
     const handleOutside = (e) => {
@@ -51,13 +50,11 @@ export default function Navbar() {
     e.preventDefault()
     if (!quickQuery.trim()) return
     setSearchOpen(false)
-    setMobileOpen(false)
     navigate(`/explore?q=${encodeURIComponent(quickQuery.trim())}`)
     setQuickQuery('')
   }
 
   const closeAll = () => {
-    setMobileOpen(false)
     setMoreOpen(false)
     setNotifOpen(false)
     setUserMenuOpen(false)
@@ -137,124 +134,120 @@ export default function Navbar() {
         </nav>
 
         {/* Right Controls */}
-        <div className="nav-actions">
-          <button
-            type="button"
-            className="nav-icon-btn"
-            aria-label="Search destinations"
-            onClick={() => {
-              setSearchOpen((v) => !v)
-              setNotifOpen(false)
-              setUserMenuOpen(false)
-            }}
-          >
-            <Search size={19} />
-          </button>
-
-          <div className="nav-dropdown-wrap">
+        {!isAuthPage && (
+          <div className="nav-actions">
             <button
               type="button"
               className="nav-icon-btn"
-              aria-label="Notifications"
+              aria-label="Search destinations"
               onClick={() => {
-                setNotifOpen((v) => !v)
-                setUserMenuOpen(false)
-                setMoreOpen(false)
-              }}
-            >
-              <Bell size={19} />
-              {unreadCount > 0 && <span className="notif-badge">{unreadCount}</span>}
-            </button>
-            {notifOpen && (
-              <NotificationPanel
-                notifications={notifications}
-                onMarkAllRead={markAllNotificationsRead}
-                onClose={() => setNotifOpen(false)}
-              />
-            )}
-          </div>
-
-          <div className="nav-dropdown-wrap">
-            <button
-              type="button"
-              className="profile-trigger"
-              onClick={() => {
-                setUserMenuOpen((v) => !v)
+                setSearchOpen((v) => !v)
                 setNotifOpen(false)
-                setMoreOpen(false)
+                setUserMenuOpen(false)
               }}
-              aria-label="User menu"
             >
-              <span className="profile-avatar">{user?.avatarInitials || 'HK'}</span>
-              <ChevronDown size={14} className="profile-caret" />
+              <Search size={19} />
             </button>
 
-            {userMenuOpen && (
-              <div className="nav-dropdown user-dropdown card">
-                {user ? (
-                  <>
-                    <div className="user-dropdown-head">
-                      <strong>{user.name}</strong>
-                      <span>{user.badge}</span>
-                    </div>
-                    <div className="dropdown-divider" />
-                    <Link to="/dashboard" className="dropdown-link" onClick={closeAll}>
-                      <User size={16} /> My Dashboard
-                    </Link>
-                    <Link to="/trip-planner" className="dropdown-link" onClick={closeAll}>
-                      <Compass size={16} /> My Trip Plans
-                    </Link>
-                    {isAdmin && (
-                      <Link to="/admin" className="dropdown-link" onClick={closeAll}>
-                        <ShieldCheck size={16} /> Admin Console
-                      </Link>
-                    )}
-                    <div className="dropdown-divider" />
-                    <button
-                      type="button"
-                      className="dropdown-link danger"
-                      onClick={async () => {
-                        await logout()
-                        closeAll()
-                        navigate('/login')
-                      }}
-                    >
-                      <LogOut size={16} /> Logout
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <Link to="/login" className="dropdown-link" onClick={closeAll}>
-                      <LogIn size={16} /> Sign In
-                    </Link>
-                    <Link to="/register" className="dropdown-link" onClick={closeAll}>
-                      <User size={16} /> Create Account
-                    </Link>
-                  </>
+            {isAuthenticated && (
+              <div className="nav-dropdown-wrap">
+                <button
+                  type="button"
+                  className="nav-icon-btn"
+                  aria-label="Notifications"
+                  onClick={() => {
+                    setNotifOpen((v) => !v)
+                    setUserMenuOpen(false)
+                    setMoreOpen(false)
+                  }}
+                >
+                  <Bell size={19} />
+                  {unreadCount > 0 && <span className="notif-badge">{unreadCount}</span>}
+                </button>
+                {notifOpen && (
+                  <NotificationPanel
+                    notifications={notifications}
+                    onMarkAllRead={markAllNotificationsRead}
+                    onClose={() => setNotifOpen(false)}
+                  />
                 )}
               </div>
             )}
-          </div>
 
-          <button
-            type="button"
-            className="mobile-menu-btn"
-            onClick={() => setMobileOpen((v) => !v)}
-            aria-label="Toggle navigation menu"
-          >
-            {mobileOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
-        </div>
+            <div className="nav-dropdown-wrap">
+              <button
+                type="button"
+                className="profile-trigger"
+                onClick={() => {
+                  setUserMenuOpen((v) => !v)
+                  setNotifOpen(false)
+                  setMoreOpen(false)
+                }}
+                aria-label="User menu"
+              >
+                <span className="profile-avatar">{user?.avatarInitials || 'LC'}</span>
+                <ChevronDown size={14} className="profile-caret" />
+              </button>
+
+              {userMenuOpen && (
+                <div className="nav-dropdown user-dropdown card">
+                  {user ? (
+                    <>
+                      <div className="user-dropdown-head">
+                        <strong>{user.name}</strong>
+                        <span>{user.badge}</span>
+                      </div>
+                      <div className="dropdown-divider" />
+                      <Link to="/dashboard" className="dropdown-link" onClick={closeAll}>
+                        <User size={16} /> My Dashboard
+                      </Link>
+                      <Link to="/trip-planner" className="dropdown-link" onClick={closeAll}>
+                        <Compass size={16} /> My Trip Plans
+                      </Link>
+                      {isAdmin && (
+                        <Link to="/admin" className="dropdown-link" onClick={closeAll}>
+                          <ShieldCheck size={16} /> Admin Console
+                        </Link>
+                      )}
+                      <div className="dropdown-divider" />
+                      <button
+                        type="button"
+                        className="dropdown-link danger"
+                        onClick={async () => {
+                          await logout()
+                          clearNotifications()
+                          closeAll()
+                          navigate('/login')
+                        }}
+                      >
+                        <LogOut size={16} /> Logout
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <Link to="/login" className="dropdown-link" onClick={closeAll}>
+                        <LogIn size={16} /> Sign In
+                      </Link>
+                      <Link to="/register" className="dropdown-link" onClick={closeAll}>
+                        <User size={16} /> Create Account
+                      </Link>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Expandable Quick Search Bar */}
-      {searchOpen && (
+      {!isAuthPage && searchOpen && (
         <div className="quick-search-bar">
           <form className="container quick-search-form" onSubmit={handleQuickSearch}>
             <Search size={18} className="qs-icon" />
             <input
               type="text"
-              placeholder="Search waterfalls, tea hills, food shops, districts in Kerala..."
+              placeholder="Search Kannur, Payyanur, Cherupuzha, waterfalls, hospitals..."
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
               autoFocus
@@ -270,55 +263,6 @@ export default function Navbar() {
               Close
             </button>
           </form>
-        </div>
-      )}
-
-      {/* Mobile Navigation Drawer */}
-      {mobileOpen && (
-        <div className="mobile-drawer">
-          <form className="mobile-search" onSubmit={handleQuickSearch}>
-            <Search size={17} />
-            <input
-              type="text"
-              placeholder="Search LOCORA..."
-              value={quickQuery}
-              onChange={(e) => setQuickQuery(e.target.value)}
-            />
-          </form>
-          <div className="mobile-links">
-            <NavLink to="/" end onClick={closeAll} className="mobile-link">
-              Home
-            </NavLink>
-            <NavLink to="/explore" onClick={closeAll} className="mobile-link">
-              Explore Map
-            </NavLink>
-            <NavLink to="/gallery" onClick={closeAll} className="mobile-link">
-              Photo Gallery
-            </NavLink>
-            <NavLink to="/services" onClick={closeAll} className="mobile-link">
-              Nearby Services
-            </NavLink>
-            <NavLink to="/events" onClick={closeAll} className="mobile-link">
-              Events & Festivals
-            </NavLink>
-            <NavLink to="/trip-planner" onClick={closeAll} className="mobile-link">
-              Trip Planner
-            </NavLink>
-            <NavLink to="/add-place" onClick={closeAll} className="mobile-link">
-              Add a New Place
-            </NavLink>
-            <NavLink to="/dashboard" onClick={closeAll} className="mobile-link">
-              My Dashboard
-            </NavLink>
-            {isAdmin && (
-              <NavLink to="/admin" onClick={closeAll} className="mobile-link">
-                Admin Console
-              </NavLink>
-            )}
-            <NavLink to="/login" onClick={closeAll} className="mobile-link">
-              Sign In / Register
-            </NavLink>
-          </div>
         </div>
       )}
     </header>
