@@ -9,14 +9,19 @@ import ReportLocationModal from './ReportLocationModal'
 import './ExploreMap.css'
 
 const FILTER_OPTIONS = [
-  { id: 'all', label: 'All Places' },
+  { id: 'all', label: 'All Destinations' },
+  { id: 'hidden', label: 'Hidden Places' },
   { id: 'tourist', label: 'Tourist Places' },
-  { id: 'food', label: 'Food Shops' },
+  { id: 'beaches', label: 'Beaches' },
+  { id: 'waterfalls', label: 'Waterfalls' },
+  { id: 'hills', label: 'Hill Stations' },
+  { id: 'nature', label: 'Nature & Parks' },
+  { id: 'historical', label: 'Historical & Forts' },
+  { id: 'religious', label: 'Religious & Cultural' },
+  { id: 'food', label: 'Food & Cafes' },
+  { id: 'hostels', label: 'Hotels & Stays' },
   { id: 'parking', label: 'Parking' },
-  { id: 'hostels', label: 'Hostels & Hotels' },
   { id: 'gaming', label: 'Gaming Zones' },
-  { id: 'events', label: 'Culture & Events' },
-  { id: 'more', label: 'Others' },
 ]
 
 const CATEGORY_COLORS = {
@@ -58,6 +63,8 @@ export default function ExploreMap({
   userLocationLabel,
   focusedEvent,
   areaFilter = '',
+  districtFilter = '',
+  localityFilter = '',
   categorySlugFilter = '',
 }) {
   const mapContainerRef = useRef(null)
@@ -65,7 +72,7 @@ export default function ExploreMap({
   const markersLayerRef = useRef(null)
 
   const [viewMode, setViewMode] = useState('map')
-  const [radiusKm, setRadiusKm] = useState(25)
+  const [radiusKm, setRadiusKm] = useState(1000)
   const [activeFacilities, setActiveFacilities] = useState([])
   const [locationReportPlace, setLocationReportPlace] = useState(null)
 
@@ -76,16 +83,34 @@ export default function ExploreMap({
   }
 
   const filteredPlaces = useMemo(() => {
+    const normDistrict = (districtFilter || '').trim().toLowerCase()
+    const normLocality = (localityFilter || '').trim().toLowerCase().replace('payyannur', 'payyanur')
     const normArea = areaFilter ? areaFilter.toLowerCase().replace('payyannur', 'payyanur') : ''
     return places.filter((p) => {
-      if (normArea && (p.area || '').toLowerCase() !== normArea) {
+      if (normDistrict && (p.district || '').trim().toLowerCase() !== normDistrict) {
         return false
+      }
+      if (normLocality) {
+        const locHay = `${p.locality || ''} ${p.area || ''} ${p.address || ''}`.toLowerCase()
+        if (!locHay.includes(normLocality)) return false
+      }
+      if (normArea && !normLocality) {
+        const areaHay = `${p.area || ''} ${p.locality || ''}`.toLowerCase()
+        if (!areaHay.includes(normArea)) return false
       }
       if (categorySlugFilter && (p.categorySlug || '').toLowerCase() !== categorySlugFilter.toLowerCase()) {
         return false
       }
-      if (activeCategory !== 'all' && activeCategory !== 'more' && p.category !== activeCategory) {
-        return false
+      if (activeCategory !== 'all') {
+        const slug = (p.categorySlug || '').toLowerCase()
+        if (activeCategory === 'hidden' && !['hidden-places', 'hidden-beaches'].includes(slug)) return false
+        else if (activeCategory === 'beaches' && !['beaches', 'hidden-beaches'].includes(slug)) return false
+        else if (activeCategory === 'waterfalls' && slug !== 'waterfalls') return false
+        else if (activeCategory === 'hills' && !['hill-stations', 'viewpoints', 'trekking-hiking'].includes(slug)) return false
+        else if (activeCategory === 'nature' && !['parks', 'backwaters-lakes', 'trekking-hiking', 'viewpoints'].includes(slug)) return false
+        else if (activeCategory === 'historical' && !['forts-monuments', 'heritage-culture'].includes(slug)) return false
+        else if (activeCategory === 'religious' && slug !== 'religious-places') return false
+        else if (['tourist', 'food', 'parking', 'hostels', 'gaming'].includes(activeCategory) && p.category !== activeCategory) return false
       }
       if (searchQuery?.trim()) {
         const q = searchQuery.toLowerCase().trim()
@@ -93,13 +118,13 @@ export default function ExploreMap({
         const hay = `${p.name} ${p.district || ''} ${p.locality || ''} ${p.area || ''} ${p.subcategory || ''} ${p.description || ''} ${p.shortDescription || ''}`.toLowerCase()
         if (!hay.includes(q) && !hay.includes(qNorm)) return false
       }
-      if (p.distanceKm !== null && p.distanceKm > radiusKm) return false
+      if (radiusKm < 1000 && p.distanceKm !== null && p.distanceKm > radiusKm) return false
       if (activeFacilities.includes('open_now') && p.openNow !== true) return false
       if (activeFacilities.includes('wheelchair') && !p.wheelchairAccessible) return false
       if (activeFacilities.includes('free_parking') && !p.freeParking) return false
       return true
     })
-  }, [places, areaFilter, categorySlugFilter, activeCategory, searchQuery, radiusKm, activeFacilities])
+  }, [places, districtFilter, localityFilter, areaFilter, categorySlugFilter, activeCategory, searchQuery, radiusKm, activeFacilities])
 
   // Initialize Leaflet Map once
   useEffect(() => {
@@ -122,9 +147,18 @@ export default function ExploreMap({
     markersLayerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
 
-    setTimeout(() => map.invalidateSize(), 120)
+    const resizeTimer = setTimeout(() => {
+      if (mapRef.current === map && mapContainerRef.current) {
+        try {
+          map.invalidateSize()
+        } catch {
+          // Ignore if map was already unmounted during rapid route change
+        }
+      }
+    }, 120)
 
     return () => {
+      clearTimeout(resizeTimer)
       map.remove()
       mapRef.current = null
       markersLayerRef.current = null
@@ -195,13 +229,16 @@ export default function ExploreMap({
 
       const popupHtml = `
         <div class="map-popup-card">
-          <img src="${place.images?.[0] || ''}" alt="${place.name}" />
+          ${place.images?.[0] ? `<img src="${place.images[0]}" alt="${place.name}" />` : ''}
           <div class="map-popup-body">
-            <span class="map-popup-cat">${place.subcategory || place.category} · ${place.district}</span>
+            <span class="map-popup-cat">${place.subcategory || place.category} · ${place.district || 'Kerala'}</span>
             <strong>${place.name}</strong>
             <div class="map-popup-meta">
               ${place.rating !== null && place.reviewCount > 0 ? `<span>★ ${place.rating}</span>` : '<span>No reviews</span>'}
               ${place.distanceKm !== null ? `<span>${place.distanceKm} km</span>` : ''}
+            </div>
+            <div style="font-size:10px;color:#64748B;margin-top:3px;">
+              ${place.dataSource === 'external_osm' ? 'External Map Data (OSM)' : place.verificationLabel || 'Pending'}
             </div>
           </div>
         </div>
@@ -304,7 +341,8 @@ export default function ExploreMap({
                 <option value={5}>Within 5 km</option>
                 <option value={10}>Within 10 km</option>
                 <option value={25}>Within 25 km</option>
-                <option value={100}>All Kerala</option>
+                <option value={100}>Within 100 km</option>
+                <option value={1000}>All Kerala</option>
               </select>
               <span className="result-count">{filteredPlaces.length} spots</span>
             </div>
@@ -330,8 +368,8 @@ export default function ExploreMap({
                 {/* Selected Mini Banner */}
                 {selectedPlace && (
                   <div className="map-selected-strip">
-                    {selectedPlace.images?.[0] && (
-                      <img src={selectedPlace.images[0]} alt={selectedPlace.name} />
+                    {(selectedPlace.images?.[0] || selectedPlace.previewImage) && (
+                      <img src={selectedPlace.images?.[0] || selectedPlace.previewImage} alt={selectedPlace.name} />
                     )}
                     <div className="mss-info">
                       <span className={`badge ${selectedPlace.verified ? 'badge-green' : 'badge-neutral'}`}>
@@ -371,7 +409,7 @@ export default function ExploreMap({
                   onClick={() => {
                     onCategoryChange('all')
                     setActiveFacilities([])
-                    setRadiusKm(25)
+                    setRadiusKm(1000)
                   }}
                 >
                   Reset Filters

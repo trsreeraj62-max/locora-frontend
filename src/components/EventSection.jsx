@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Calendar, CheckCircle2, Clock, MapPin, Sparkles, X } from 'lucide-react'
+import { Calendar, CheckCircle2, Clock, MapPin, PlusCircle, Sparkles, X } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 import { useAppData } from '../context/AppDataContext'
+import AddEventModal from './AddEventModal'
 import EventCard from './EventCard'
 import './Events.css'
 
@@ -13,9 +15,11 @@ const TABS = [
 
 export default function EventSection({ events }) {
   const navigate = useNavigate()
+  const { isAuthenticated, isContributor } = useAuth()
   const { notify } = useAppData()
   const [activeTab, setActiveTab] = useState('upcoming')
   const [selectedEvent, setSelectedEvent] = useState(null)
+  const [addEventOpen, setAddEventOpen] = useState(false)
 
   const filtered = events.filter((ev) => ev.status === activeTab)
 
@@ -36,28 +40,40 @@ export default function EventSection({ events }) {
         <div className="section-header">
           <div>
             <span className="section-kicker">
-              <Sparkles size={14} /> Culture, Festivals & Events
+              <Sparkles size={14} /> Culture, Festivals &amp; Events
             </span>
             <h2 className="section-title">Experience Kerala&apos;s Living Traditions</h2>
             <p className="section-subtitle">
-              From temple Theyyam nights to misty tea walks and snake boat races shared by local
-              communities.
+              From temple Theyyam nights to misty ridge walks and snake boat races shared by local
+              communities across Kerala.
             </p>
           </div>
 
-          <div className="event-tabs" role="tablist">
-            {TABS.map((tab) => (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div className="event-tabs" role="tablist">
+              {TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
+                  className={`event-tab ${activeTab === tab.id ? 'active' : ''}`}
+                  onClick={() => setActiveTab(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {isAuthenticated && isContributor && (
               <button
-                key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                className={`event-tab ${activeTab === tab.id ? 'active' : ''}`}
-                onClick={() => setActiveTab(tab.id)}
+                className="btn btn-primary btn-sm"
+                onClick={() => setAddEventOpen(true)}
               >
-                {tab.label}
+                <PlusCircle size={15} /> Add Event
               </button>
-            ))}
+            )}
           </div>
         </div>
 
@@ -91,6 +107,7 @@ export default function EventSection({ events }) {
                 type="button"
                 className="btn btn-ghost btn-icon"
                 onClick={() => setSelectedEvent(null)}
+                aria-label="Close event details"
               >
                 <X size={18} />
               </button>
@@ -129,6 +146,10 @@ export default function EventSection({ events }) {
             </div>
           </div>
         </div>
+      )}
+
+      {addEventOpen && isAuthenticated && isContributor && (
+        <AddEventModal onClose={() => setAddEventOpen(false)} />
       )}
     </section>
   )

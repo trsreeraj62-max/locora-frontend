@@ -1,37 +1,82 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { MOCK_EVENTS, MOCK_PLACES } from '../data/mockData'
 import { eventsService, placesService } from '../services'
+import { useAuth } from './AuthContext'
 import { normalizeEvent, normalizePlace } from '../utils/normalizeApi'
 
 const AppDataContext = createContext(null)
 
 export function AppDataProvider({ children }) {
+  const { user, isAuthenticated } = useAuth()
   const [places, setPlaces] = useState(MOCK_PLACES)
   const [events, setEvents] = useState(MOCK_EVENTS)
   const [apiConnected, setApiConnected] = useState(false)
   const [loadingPlaces, setLoadingPlaces] = useState(false)
 
-  const [savedPlaceIds, setSavedPlaceIds] = useState(() => {
-    try {
-      const saved = localStorage.getItem('locora_saved_ids')
-      return saved ? JSON.parse(saved) : [1, 2, 4]
-    } catch {
-      return [1, 2, 4]
-    }
-  })
+  // Saved places start EMPTY — never pre-populate [1, 2, 4] for new accounts.
+  const [savedPlaceIds, setSavedPlaceIds] = useState([])
 
   const [tripPlaceIds, setTripPlaceIds] = useState(() => {
     try {
       const saved = localStorage.getItem('locora_trip_ids')
-      return saved ? JSON.parse(saved) : [1, 4, 2]
+      return saved ? JSON.parse(saved) : []
     } catch {
-      return [1, 4, 2]
+      return []
     }
   })
 
+  // Named reopenable guest trips (works without registration)
+  const [guestTrips, setGuestTrips] = useState(() => {
+    try {
+      const saved = localStorage.getItem('locora_guest_trips')
+      return saved ? JSON.parse(saved) : []
+    } catch {
+      return []
+    }
+  })
+
+  // Global Kerala-wide geographic selection (distinct from GPS detection)
+  const [selectedDistrict, setSelectedDistrictState] = useState(() => {
+    try {
+      return localStorage.getItem('locora_manual_district') || ''
+    } catch {
+      return ''
+    }
+  })
+  const [selectedLocality, setSelectedLocalityState] = useState(() => {
+    try {
+      return localStorage.getItem('locora_manual_locality') || ''
+    } catch {
+      return ''
+    }
+  })
+  const [gpsLocation, setGpsLocation] = useState(null)
+
+  const setSelectedDistrict = useCallback((dist) => {
+    const clean = dist || ''
+    setSelectedDistrictState(clean)
+    try {
+      if (clean) localStorage.setItem('locora_manual_district', clean)
+      else localStorage.removeItem('locora_manual_district')
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+
+  const setSelectedLocality = useCallback((loc) => {
+    const clean = loc || ''
+    setSelectedLocalityState(clean)
+    try {
+      if (clean) localStorage.setItem('locora_manual_locality', clean)
+      else localStorage.removeItem('locora_manual_locality')
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+
   const [notifications, setNotifications] = useState([])
   const [toasts, setToasts] = useState([])
-  const [selectedPlaceId, setSelectedPlaceId] = useState(1)
+  const [selectedPlaceId, setSelectedPlaceId] = useState(null)
 
   const notify = useCallback((message, type = 'success') => {
     const id = Date.now() + Math.random()
@@ -43,7 +88,7 @@ export function AppDataProvider({ children }) {
 
   const refreshPlaces = useCallback(async () => {
     try {
-      const res = await placesService.getAll({ per_page: 200 })
+      const res = await placesService.getAll({ per_page: 500 })
       const rawList = Array.isArray(res) ? res : res?.data
       if (Array.isArray(rawList) && rawList.length > 0) {
         const normalized = rawList.map((item, idx) => normalizePlace(item, idx)).filter(Boolean)
@@ -61,7 +106,7 @@ export function AppDataProvider({ children }) {
     async function syncFromApi() {
       setLoadingPlaces(true)
       try {
-        const res = await placesService.getAll({ per_page: 200 })
+        const res = await placesService.getAll({ per_page: 500 })
         const rawList = Array.isArray(res) ? res : res?.data
         if (active && Array.isArray(rawList) && rawList.length > 0) {
           const normalized = rawList.map((item, idx) => normalizePlace(item, idx)).filter(Boolean)
@@ -92,24 +137,133 @@ export function AppDataProvider({ children }) {
     }
   }, [])
 
+  // Sync saved places strictly per authenticated user from MySQL (never leak across accounts).
   useEffect(() => {
-    localStorage.setItem('locora_saved_ids', JSON.stringify(savedPlaceIds))
-  }, [savedPlaceIds])
+    // Clean up legacy shared pre-populated localStorage key
+    try {
+      localStorage.removeItem('locora_saved_ids')
+    } catch {
+      // ignore storage errors
+    }
+
+    let active = true
+    if (!isAuthenticated || !user?.id) {
+      const id = setTimeout(() => {
+        if (!active) return
+        try {
+          const guestSaved = localStorage.getItem('locora_guest_saved_ids')
+          setSavedPlaceIds(guestSaved ? JSON.parse(guestSaved) : [])
+        } catch {
+          setSavedPlaceIds([])
+        }
+      }, 0)
+      return () => {
+        active = false
+        clearTimeout(id)
+      }
+    }
+
+    placesService
+      .getSaved({ per_page: 50 })
+      .then((res) => {
+        if (!active) return
+        const rows = Array.isArray(res?.data) ? res.data : []
+        setSavedPlaceIds(rows.map((p) => p.id).filter(Boolean))
+      })
+      .catch(() => {
+        if (active) setSavedPlaceIds([])
+      })
+
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated, user?.id])
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) {
+      try {
+        localStorage.setItem('locora_guest_saved_ids', JSON.stringify(savedPlaceIds))
+      } catch {
+        // ignore quota errors
+      }
+    }
+  }, [savedPlaceIds, isAuthenticated, user?.id])
 
   useEffect(() => {
     localStorage.setItem('locora_trip_ids', JSON.stringify(tripPlaceIds))
   }, [tripPlaceIds])
 
-  const toggleSavePlace = useCallback(
-    (id) => {
-      setSavedPlaceIds((prev) => {
-        const exists = prev.includes(id)
-        const next = exists ? prev.filter((item) => item !== id) : [...prev, id]
-        notify(exists ? 'Removed from Saved Places' : 'Saved to your Kerala list!', 'success')
-        return next
-      })
+  useEffect(() => {
+    try {
+      localStorage.setItem('locora_guest_trips', JSON.stringify(guestTrips))
+    } catch {
+      // ignore quota errors
+    }
+  }, [guestTrips])
+
+  const saveGuestTrip = useCallback(
+    ({ title, startPoint = null, placeIds = tripPlaceIds }) => {
+      const cleanTitle = (title || '').trim() || `Kerala Trip (${new Date().toLocaleDateString()})`
+      const entry = {
+        id: `guest-${Date.now()}`,
+        title: cleanTitle,
+        startPoint,
+        placeIds: [...placeIds],
+        savedAt: new Date().toISOString(),
+      }
+      setGuestTrips((prev) => [entry, ...prev].slice(0, 20))
+      notify(`Saved "${cleanTitle}" locally to your browser!`, 'success')
+      return entry
+    },
+    [tripPlaceIds, notify],
+  )
+
+  const deleteGuestTrip = useCallback(
+    (tripId) => {
+      setGuestTrips((prev) => prev.filter((t) => t.id !== tripId))
+      notify('Removed saved trip.', 'info')
     },
     [notify],
+  )
+
+  const loadGuestTrip = useCallback(
+    (trip) => {
+      if (!trip) return
+      setTripPlaceIds(Array.isArray(trip.placeIds) ? trip.placeIds : [])
+      notify(`Loaded "${trip.title}" into Trip Planner.`, 'success')
+    },
+    [notify],
+  )
+
+  const toggleSavePlace = useCallback(
+    async (id) => {
+      const exists = savedPlaceIds.includes(id)
+      setSavedPlaceIds((prev) =>
+        exists ? prev.filter((item) => item !== id) : prev.includes(id) ? prev : [...prev, id],
+      )
+
+      if (isAuthenticated && user?.id) {
+        try {
+          if (exists) {
+            await placesService.unsave(id)
+            notify('Removed from Saved Places', 'success')
+          } else {
+            await placesService.toggleSave(id)
+            notify('Saved to your Kerala list!', 'success')
+          }
+        } catch {
+          // Revert optimistic update if backend rejects (e.g. unverified place)
+          setSavedPlaceIds((prev) =>
+            exists ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id),
+          )
+          notify('Could not update saved places right now.', 'error')
+        }
+        return
+      }
+
+      notify(exists ? 'Removed from Saved Places' : 'Saved to your Kerala list!', 'success')
+    },
+    [savedPlaceIds, isAuthenticated, user?.id, notify],
   )
 
   const toggleTripPlace = useCallback(
@@ -227,6 +381,13 @@ export function AppDataProvider({ children }) {
         loadingPlaces,
         savedPlaceIds,
         tripPlaceIds,
+        guestTrips,
+        selectedDistrict,
+        selectedLocality,
+        gpsLocation,
+        setSelectedDistrict,
+        setSelectedLocality,
+        setGpsLocation,
         notifications,
         toasts,
         selectedPlaceId,
@@ -236,6 +397,9 @@ export function AppDataProvider({ children }) {
         toggleTripPlace,
         reorderTripStop,
         clearTrip,
+        saveGuestTrip,
+        deleteGuestTrip,
+        loadGuestTrip,
         addSubmittedPlace,
         refreshPlaces,
         verifyPlaceById,

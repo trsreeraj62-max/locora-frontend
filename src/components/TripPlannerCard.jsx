@@ -8,46 +8,67 @@ import {
   ChevronRight,
   Clock,
   Download,
+  FolderOpen,
   LocateFixed,
   MapPin,
+  Navigation2,
   Plus,
   Route,
   Save,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react'
 import { locationApi } from '../services'
 import { KERALA_DISTRICTS, detectCurrentLocation, haversineKm } from '../services/locationService'
 import { useAppData } from '../context/AppDataContext'
 import './TripPlannerCard.css'
 
-const FOCUS_AREA_ORIGINS = [
-  { id: 'area:kannur', label: 'Kannur Town (manual)', lat: 11.8745, lng: 75.3704 },
-  { id: 'area:payyanur', label: 'Payyanur Town (manual)', lat: 12.1045, lng: 75.2060 },
-  { id: 'area:cherupuzha', label: 'Cherupuzha Town (manual)', lat: 12.2738, lng: 75.3578 },
-  ...KERALA_DISTRICTS.filter((d) => d.name !== 'Kannur').map((d) => ({
-    id: `dist:${d.name}`,
-    label: `${d.name} (manual)`,
-    lat: d.lat,
-    lng: d.lng,
-  })),
-]
+const KERALA_ORIGINS = KERALA_DISTRICTS.map((d) => ({
+  id: `dist:${d.name}`,
+  label: `${d.name} (manual)`,
+  lat: d.lat,
+  lng: d.lng,
+}))
 
-export default function TripPlannerCard({ areaFilter = '' }) {
+function formatDuration(mins) {
+  if (!Number.isFinite(mins)) return '—'
+  const h = Math.floor(mins / 60)
+  const m = Math.round(mins % 60)
+  return h > 0 ? `${h}h ${m}m` : `${m} min`
+}
+
+export default function TripPlannerCard() {
   const {
     places,
     tripPlaceIds,
+    guestTrips,
+    selectedDistrict,
     toggleTripPlace,
     reorderTripStop,
     clearTrip,
+    saveGuestTrip,
+    deleteGuestTrip,
+    loadGuestTrip,
     notify,
   } = useAppData()
 
-  // Starting location (actual GPS OR explicit manual start — NEVER invented silently)
+  // Starting location (actual GPS OR explicit manual start across any of 14 Kerala districts)
   const [startPoint, setStartPoint] = useState(null) // { label, lat, lng, source: 'gps' | 'manual' }
   const [locatingStart, setLocatingStart] = useState(false)
-  const [routeData, setRouteData] = useState(null) // { source, total_distance_km, total_duration_minutes, segments, geometry }
+  const [routeData, setRouteData] = useState(null)
   const [routeError, setRouteError] = useState('')
   const [calculatingRoute, setCalculatingRoute] = useState(false)
+
+  // Kerala-wide quick add search/filter
+  const [addDistrict, setAddDistrict] = useState(selectedDistrict || '')
+  const [addSearch, setAddSearch] = useState('')
+
+  // Guest trip save form
+  const [tripTitle, setTripTitle] = useState('')
+
+  // Live Navigation Coming Soon modal (NO GPS tracking, NO watchPosition)
+  const [showNavComingSoon, setShowNavComingSoon] = useState(false)
 
   // Quick Add horizontal carousel controls
   const carouselRef = useRef(null)
@@ -64,13 +85,20 @@ export default function TripPlannerCard({ areaFilter = '' }) {
   )
 
   const availableToAdd = useMemo(() => {
-    const base = places.filter((p) => !tripPlaceIds.includes(p.id) && p.coordinates)
-    if (!areaFilter) return base.slice(0, 24)
-    const matching = base.filter((p) => (p.area || '').toLowerCase() === areaFilter.toLowerCase())
-    return (matching.length > 0 ? matching : base).slice(0, 24)
-  }, [places, tripPlaceIds, areaFilter])
+    const q = addSearch.trim().toLowerCase().replace('payyannur', 'payyanur')
+    return places
+      .filter((p) => !tripPlaceIds.includes(p.id) && p.coordinates)
+      .filter((p) => {
+        if (addDistrict && (p.district || '').toLowerCase() !== addDistrict.toLowerCase()) return false
+        if (q) {
+          const hay = `${p.name} ${p.district || ''} ${p.locality || ''} ${p.subcategory || ''}`.toLowerCase()
+          if (!hay.includes(q)) return false
+        }
+        return true
+      })
+      .slice(0, 40)
+  }, [places, tripPlaceIds, addDistrict, addSearch])
 
-  // Build ordered waypoints: [Start (if selected), Stop 1, Stop 2, ..., Final]
   const waypoints = useMemo(() => {
     const list = []
     if (startPoint) {
@@ -94,7 +122,6 @@ export default function TripPlannerCard({ areaFilter = '' }) {
     return list
   }, [startPoint, tripPlaces])
 
-  // Straight-line Haversine fallback segments (clearly labeled if OSRM is unavailable)
   const straightSegments = useMemo(() => {
     const segs = []
     for (let i = 0; i < waypoints.length - 1; i += 1) {
@@ -118,7 +145,7 @@ export default function TripPlannerCard({ areaFilter = '' }) {
     [straightSegments],
   )
 
-  // Call live OSRM routing proxy whenever waypoints change
+  // Fetch road route geometry and segment distances via OSRM proxy
   useEffect(() => {
     const controller = new AbortController()
     let active = true
@@ -136,6 +163,7 @@ export default function TripPlannerCard({ areaFilter = '' }) {
         const res = await locationApi.tripRoute(
           waypoints.map((w) => ({ lat: w.lat, lng: w.lng })),
           controller.signal,
+          { steps: false },
         )
         if (active && res?.data) {
           setRouteData(res.data)
@@ -177,7 +205,6 @@ export default function TripPlannerCard({ areaFilter = '' }) {
     }
   }
 
-  // Update Quick Add carousel arrow states
   const syncCarouselArrows = () => {
     const el = carouselRef.current
     if (!el) return
@@ -195,17 +222,15 @@ export default function TripPlannerCard({ areaFilter = '' }) {
   }, [availableToAdd.length])
 
   const scrollCarousel = (dir) => {
-    const el = carouselRef.current
-    if (!el) return
-    el.scrollBy({ left: dir * 260, behavior: 'smooth' })
+    carouselRef.current?.scrollBy({ left: dir * 260, behavior: 'smooth' })
   }
 
-  // Leaflet map initialization
+  // Leaflet map initialization centered on Kerala
   useEffect(() => {
     if (!mapBoxRef.current || mapRef.current) return
     const map = L.map(mapBoxRef.current, {
-      center: [12.05, 75.32],
-      zoom: 9,
+      center: [10.45, 76.25],
+      zoom: 7,
       scrollWheelZoom: false,
     })
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -222,7 +247,7 @@ export default function TripPlannerCard({ areaFilter = '' }) {
     }
   }, [])
 
-  // Update markers and road polyline
+  // Render markers and planned route line
   useEffect(() => {
     const map = mapRef.current
     const layer = layerRef.current
@@ -254,7 +279,9 @@ export default function TripPlannerCard({ areaFilter = '' }) {
         html: `<div class="trip-num-pin">${idx + 1}</div>`,
       })
       L.marker(p.coordinates, { icon })
-        .bindPopup(`<div style="padding:6px 10px"><strong>${idx + 1}. ${p.name}</strong><br/><small>${[p.locality, p.district].filter(Boolean).join(', ')}</small></div>`)
+        .bindPopup(
+          `<div style="padding:6px 10px"><strong>${idx + 1}. ${p.name}</strong><br/><small>${[p.locality, p.district].filter(Boolean).join(', ')}</small></div>`,
+        )
         .addTo(layer)
     })
 
@@ -267,13 +294,26 @@ export default function TripPlannerCard({ areaFilter = '' }) {
     if (pts.length > 1) {
       map.fitBounds(pts, { padding: [38, 38], maxZoom: 12 })
     } else if (pts.length === 1) {
-      map.setView(pts[0], 12)
+      map.setView(pts[0], 11)
     }
   }, [startPoint, tripPlaces, routeData])
 
-  const handleSavePlan = () => {
-    localStorage.setItem('locora_saved_trip_snapshot', JSON.stringify(tripPlaceIds))
-    notify('Trip plan saved!', 'success')
+  const handleSaveGuestTrip = () => {
+    if (tripPlaceIds.length === 0) {
+      notify('Add at least one destination before saving a trip.', 'info')
+      return
+    }
+    saveGuestTrip({
+      title: tripTitle,
+      startPoint,
+      placeIds: tripPlaceIds,
+    })
+    setTripTitle('')
+  }
+
+  const handleReopenTrip = (trip) => {
+    loadGuestTrip(trip)
+    if (trip.startPoint) setStartPoint(trip.startPoint)
   }
 
   const displaySegments = routeData?.segments
@@ -286,36 +326,33 @@ export default function TripPlannerCard({ areaFilter = '' }) {
       }))
     : straightSegments.map((s) => ({ ...s, isRoad: false }))
 
-  const formatDuration = (mins) => {
-    if (!Number.isFinite(mins)) return '—'
-    const h = Math.floor(mins / 60)
-    const m = Math.round(mins % 60)
-    return h > 0 ? `${h}h ${m}m` : `${m} min`
-  }
-
   return (
     <div className="trip-card card">
       <div className="trip-head">
         <div>
           <span className="section-kicker">
-            <Route size={14} /> Smart Itinerary Builder
+            <Route size={14} /> Kerala-Wide Itinerary Builder
           </span>
           <h3>LOCORA Trip Planner</h3>
         </div>
         <div className="trip-head-btns no-print">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setShowNavComingSoon(true)}
+          >
+            <Navigation2 size={15} /> Start Live Navigation
+          </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={clearTrip}>
             <Plus size={15} /> New Plan
           </button>
-          <button type="button" className="btn btn-light btn-sm" onClick={handleSavePlan}>
-            <Save size={15} /> Save Plan
-          </button>
           <button type="button" className="btn btn-dark btn-sm" onClick={() => window.print()}>
-            <Download size={15} /> Download PDF
+            <Download size={15} /> Print / PDF
           </button>
         </div>
       </div>
 
-      {/* Starting Location Controls */}
+      {/* Starting Location Controls across all 14 Kerala districts */}
       <div className="no-print" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: 12, background: '#F8FAFC', borderRadius: 12 }}>
         <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>Starting Location:</strong>
         <button type="button" className="btn btn-primary btn-sm" onClick={handleUseGpsStart} disabled={locatingStart}>
@@ -323,15 +360,15 @@ export default function TripPlannerCard({ areaFilter = '' }) {
         </button>
         <select
           className="form-select"
-          style={{ width: 'auto', minWidth: 200, padding: '5px 10px' }}
+          style={{ width: 'auto', minWidth: 210, padding: '5px 10px' }}
           value=""
           onChange={(e) => {
-            const match = FOCUS_AREA_ORIGINS.find((o) => o.id === e.target.value)
+            const match = KERALA_ORIGINS.find((o) => o.id === e.target.value)
             if (match) setStartPoint({ label: match.label, lat: match.lat, lng: match.lng, source: 'manual' })
           }}
         >
-          <option value="">Choose manual start...</option>
-          {FOCUS_AREA_ORIGINS.map((o) => (
+          <option value="">Choose Kerala district start</option>
+          {KERALA_ORIGINS.map((o) => (
             <option key={o.id} value={o.id}>{o.label}</option>
           ))}
         </select>
@@ -387,21 +424,36 @@ export default function TripPlannerCard({ areaFilter = '' }) {
         </div>
       )}
 
+      {/* Save Guest Trip (No registration required) */}
+      <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+        <input
+          type="text"
+          className="form-input"
+          style={{ flex: '1 1 220px', padding: '7px 12px' }}
+          placeholder="Name this trip to save locally"
+          value={tripTitle}
+          onChange={(e) => setTripTitle(e.target.value)}
+        />
+        <button type="button" className="btn btn-light btn-sm" onClick={handleSaveGuestTrip}>
+          <Save size={14} /> Save Trip
+        </button>
+      </div>
+
       <div className="trip-grid">
         <div className="trip-stops-col">
           <h4>Visit Order</h4>
           {tripPlaces.length === 0 ? (
             <div className="state-box" style={{ padding: 24 }}>
               <MapPin size={24} />
-              <p>Your plan is empty. Add destinations from Quick Add below!</p>
+              <p>Your plan is empty. Search across Kerala and add destinations below.</p>
             </div>
           ) : (
             <div className="trip-stops-list">
               {tripPlaces.map((place, index) => (
                 <div key={place.id} className="trip-stop-item">
                   <span className="stop-order">{index + 1}</span>
-                  {place.images?.[0] ? (
-                    <img src={place.images[0]} alt={place.name} />
+                  {place.images?.[0] || place.previewImage ? (
+                    <img src={place.images?.[0] || place.previewImage} alt={place.name} />
                   ) : (
                     <div style={{ width: 48, height: 48, borderRadius: 8, background: '#E2E8F0', display: 'grid', placeItems: 'center', color: '#64748B', flexShrink: 0 }}>
                       <MapPin size={16} />
@@ -431,7 +483,7 @@ export default function TripPlannerCard({ areaFilter = '' }) {
           {displaySegments.length > 0 && (
             <div style={{ marginTop: 14, padding: 12, border: '1px solid #E2E8F0', borderRadius: 12, background: '#F8FAFC' }}>
               <strong style={{ fontSize: '0.84rem', display: 'block', marginBottom: 6 }}>
-                Route Segments ({routeData ? 'Road distance via OSRM' : 'Straight-line approx.'})
+                Route Segments ({routeData ? 'Road distance' : 'Straight-line approx.'})
               </strong>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.8rem', color: '#334155' }}>
                 {displaySegments.map((seg, i) => (
@@ -447,34 +499,60 @@ export default function TripPlannerCard({ areaFilter = '' }) {
             </div>
           )}
 
-          {/* Quick Add Destinations Horizontal Carousel with Arrows */}
-          {availableToAdd.length > 0 && (
-            <div className="quick-add-box no-print" style={{ marginTop: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <small style={{ fontWeight: 700 }}>Quick Add Destinations ({availableToAdd.length})</small>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => scrollCarousel(-1)}
-                    disabled={!canScrollLeft}
-                    aria-label="Scroll left"
-                    style={{ padding: '4px 8px' }}
-                  >
-                    <ChevronLeft size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => scrollCarousel(1)}
-                    disabled={!canScrollRight}
-                    aria-label="Scroll right"
-                    style={{ padding: '4px 8px' }}
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
+          {/* Kerala-Wide Quick Add Destinations with District Filter & Search */}
+          <div className="quick-add-box no-print" style={{ marginTop: 14 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+              <small style={{ fontWeight: 700, flex: '1 1 160px' }}>
+                Add Kerala Destinations ({availableToAdd.length})
+              </small>
+              <select
+                className="form-select"
+                style={{ width: 'auto', minWidth: 140, padding: '4px 8px', fontSize: '0.8rem' }}
+                value={addDistrict}
+                onChange={(e) => setAddDistrict(e.target.value)}
+                aria-label="Filter destinations by district"
+              >
+                <option value="">All 14 Districts</option>
+                {KERALA_DISTRICTS.map((d) => (
+                  <option key={d.name} value={d.name}>{d.name}</option>
+                ))}
+              </select>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: '1px solid #CBD5E1', borderRadius: 8, padding: '3px 8px', background: '#fff' }}>
+                <Search size={13} color="#64748B" />
+                <input
+                  type="text"
+                  placeholder="Filter name"
+                  value={addSearch}
+                  onChange={(e) => setAddSearch(e.target.value)}
+                  style={{ border: 'none', outline: 'none', fontSize: '0.8rem', width: 110 }}
+                />
               </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => scrollCarousel(-1)}
+                  disabled={!canScrollLeft}
+                  aria-label="Scroll left"
+                  style={{ padding: '4px 8px' }}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => scrollCarousel(1)}
+                  disabled={!canScrollRight}
+                  aria-label="Scroll right"
+                  style={{ padding: '4px 8px' }}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
+            {availableToAdd.length === 0 ? (
+              <small className="text-muted">No matching destinations found in this district.</small>
+            ) : (
               <div
                 ref={carouselRef}
                 onScroll={syncCarouselArrows}
@@ -496,7 +574,54 @@ export default function TripPlannerCard({ areaFilter = '' }) {
                     style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                   >
                     <Plus size={13} /> {p.name}
+                    {p.district ? ` (${p.district})` : ''}
                   </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Saved Guest Trips (Reopen anytime without registration) */}
+          {guestTrips.length > 0 && (
+            <div className="no-print" style={{ marginTop: 14, padding: 12, border: '1px solid #E2E8F0', borderRadius: 12, background: '#fff' }}>
+              <strong style={{ fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                <FolderOpen size={15} color="#075B36" /> Saved Guest Trips ({guestTrips.length})
+              </strong>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {guestTrips.map((t) => (
+                  <div
+                    key={t.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: '#F8FAFC',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ display: 'block', fontSize: '0.84rem' }}>{t.title}</strong>
+                      <small className="text-muted">
+                        {t.placeIds?.length || 0} stops
+                        {t.startPoint?.label ? ` · From ${t.startPoint.label}` : ''}
+                      </small>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => handleReopenTrip(t)}>
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => deleteGuestTrip(t.id)}
+                        aria-label="Delete saved trip"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
@@ -507,6 +632,59 @@ export default function TripPlannerCard({ areaFilter = '' }) {
           <div ref={mapBoxRef} className="trip-leaflet-map" />
         </div>
       </div>
+
+      {/* Live Navigation Coming Soon Modal (No GPS permission or tracking) */}
+      {showNavComingSoon && (
+        <div className="modal-backdrop" onClick={() => setShowNavComingSoon(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="live-nav-coming-soon-title"
+            style={{ maxWidth: 460, textAlign: 'center', padding: 28 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -8, marginRight: -8 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={() => setShowNavComingSoon(false)}
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: '50%',
+                background: '#ECFDF5',
+                color: '#075B36',
+                display: 'grid',
+                placeItems: 'center',
+                margin: '0 auto 14px',
+              }}
+            >
+              <Navigation2 size={26} />
+            </div>
+            <h3 id="live-nav-coming-soon-title" style={{ margin: '0 0 10px' }}>
+              Live Navigation Coming Soon
+            </h3>
+            <p className="text-muted" style={{ fontSize: '0.92rem', lineHeight: 1.6, margin: '0 0 20px' }}>
+              Live navigation is currently under development. You can still view your planned route
+              and travel distance. Please check back later for live navigation.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowNavComingSoon(false)}
+            >
+              Got It
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Camera, CheckCircle2, MapPin, MapPinPlus } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 
 const SOURCE_BADGES = {
   admin_verified: { cls: 'badge-green', label: 'Verified' },
@@ -16,6 +17,7 @@ export default function AreaDiscoverySection({
   onSelectPlace,
   onAddNewPlace,
 }) {
+  const { isAuthenticated, isContributor } = useAuth()
   const [selectedCat, setSelectedCat] = useState('all')
 
   const areaPlaces = useMemo(
@@ -60,9 +62,11 @@ export default function AreaDiscoverySection({
             >
               View More ({filtered.length}) <ArrowRight size={14} />
             </Link>
-            <button type="button" className="btn btn-primary btn-sm" onClick={onAddNewPlace}>
-              <MapPinPlus size={14} /> Add New Place
-            </button>
+            {isAuthenticated && isContributor && onAddNewPlace && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={onAddNewPlace}>
+                <MapPinPlus size={14} /> Add New Place
+              </button>
+            )}
           </div>
         </div>
 

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Bookmark, Camera, CheckCircle2, MapPin, PlusCircle, Star } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
 import './PlaceCard.css'
@@ -6,17 +7,43 @@ export default function PlaceCard({ place, onSelect }) {
   const { savedPlaceIds, tripPlaceIds, toggleSavePlace, toggleTripPlace } = useAppData()
   const isSaved = savedPlaceIds.includes(place.id)
   const inTrip = tripPlaceIds.includes(place.id)
-  const cover = place.images?.[0]
+  const cover = place.images?.[0] || place.previewImage || null
+  const isPreviewImage = !place.hasRealPhotos && Boolean(place.previewImage) && !place.images?.[0]
+  const [imgFailed, setImgFailed] = useState(false)
 
   return (
     <article className="place-card card card-hover">
       <div className="place-card-media" onClick={onSelect}>
-        {cover ? (
-          <img src={cover} alt={place.name} loading="lazy" />
+        {cover && !imgFailed ? (
+          <img
+            src={cover}
+            alt={isPreviewImage ? `${place.name} (illustrative category preview)` : place.name}
+            loading="lazy"
+            onError={() => setImgFailed(true)}
+          />
         ) : (
           <div style={{ width: '100%', height: '100%', minHeight: 160, background: '#E2E8F0', display: 'grid', placeItems: 'center', color: '#64748B' }}>
             <Camera size={28} />
           </div>
+        )}
+        {isPreviewImage && !imgFailed && (
+          <span
+            style={{
+              position: 'absolute',
+              bottom: 10,
+              left: 10,
+              background: 'rgba(15, 23, 42, 0.72)',
+              color: '#F8FAFC',
+              padding: '3px 8px',
+              borderRadius: 999,
+              fontSize: '0.66rem',
+              fontWeight: 600,
+              letterSpacing: '0.02em',
+            }}
+            title="Illustrative category preview — no verified site photo uploaded yet"
+          >
+            Preview Image
+          </span>
         )}
         {place.dataSource === 'external_osm' ? (
           <span className="verified-pill" style={{ background: '#334155', color: '#FFFFFF' }}>

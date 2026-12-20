@@ -32,6 +32,25 @@ export const profileService = {
 }
 
 export const locationApi = {
+  async districts(signal) {
+    const { data } = await api.get('/locations/districts', {
+      timeout: 12000,
+      signal,
+    })
+    return data
+  },
+  async localities({ district = '', q = '', type = '', signal } = {}) {
+    const params = {}
+    if (district && district !== 'Kerala') params.district = district
+    if (q) params.q = q
+    if (type) params.type = type
+    const { data } = await api.get('/locations/localities', {
+      params,
+      timeout: 12000,
+      signal,
+    })
+    return data
+  },
   async reverseGeocode(lat, lng, signal) {
     const { data } = await api.get('/location/reverse-geocode', {
       params: { lat, lng },
@@ -40,19 +59,21 @@ export const locationApi = {
     })
     return data
   },
-  async search(q, signal) {
+  async search(q, signal, district = '') {
+    const params = { q }
+    if (district && district !== 'Kerala') params.district = district
     const { data } = await api.get('/location/search', {
-      params: { q },
+      params,
       timeout: 12000,
       signal,
     })
     return data
   },
-  async tripRoute(waypoints, signal) {
+  async tripRoute(waypoints, signal, { steps = false } = {}) {
     const { data } = await api.post(
       '/location/trip-route',
-      { waypoints },
-      { timeout: 14000, signal },
+      { waypoints, steps },
+      { timeout: 15000, signal },
     )
     return data
   },
@@ -75,6 +96,10 @@ export const placesService = {
   },
   async update(id, payload) {
     const { data } = await api.put(`/places/${id}`, payload)
+    return data
+  },
+  async getSaved(params = { per_page: 50 }) {
+    const { data } = await api.get('/saved-places', { params })
     return data
   },
   async toggleSave(placeId) {
@@ -121,6 +146,12 @@ export const eventsService = {
     const { data } = await api.get('/events', { params })
     return data
   },
+  async create(formData) {
+    const { data } = await api.post('/events', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return data
+  },
 }
 
 export const contributionsService = {
@@ -156,10 +187,17 @@ export const galleryService = {
 }
 
 export const essentialServicesApi = {
-  async search({ lat, lng, category, radius = 5000, signal }) {
+  async search({ lat, lng, district, locality, category, radius = 10000, signal }) {
+    const params = { category, radius }
+    if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
+      params.lat = lat
+      params.lng = lng
+    }
+    if (district && district !== 'Kerala') params.district = district
+    if (locality) params.locality = locality
     const { data } = await api.get('/essential-services', {
-      params: { lat, lng, category, radius },
-      timeout: 16000,
+      params,
+      timeout: 22000,
       signal,
     })
     return data

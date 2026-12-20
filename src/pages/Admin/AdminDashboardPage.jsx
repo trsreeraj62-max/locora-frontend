@@ -25,6 +25,7 @@ import { adminService } from '../../services'
 import { getApiErrorMessage } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
+import { KERALA_DISTRICTS } from '../../services/locationService'
 import { MOCK_ADMIN_DATA } from '../../data/mockData'
 import '../../styles/Dashboard.css'
 
@@ -70,6 +71,7 @@ export default function AdminDashboardPage() {
   // Verification Queue
   const [subType, setSubType] = useState('places')
   const [subStatus, setSubStatus] = useState('pending')
+  const [subDistrict, setSubDistrict] = useState('')
   const [submissions, setSubmissions] = useState([])
   const [inspectPlace, setInspectPlace] = useState(null)
   const [actionNotes, setActionNotes] = useState('')
@@ -117,14 +119,16 @@ export default function AdminDashboardPage() {
     if (!isAdmin) return
     setLoading(true)
     try {
-      const res = await adminService.getSubmissions({ type: subType, status: subStatus, per_page: 30 })
+      const params = { type: subType, status: subStatus, per_page: 30 }
+      if (subDistrict) params.district = subDistrict
+      const res = await adminService.getSubmissions(params)
       setSubmissions(Array.isArray(res?.data) ? res.data : [])
     } catch (err) {
       notify(getApiErrorMessage(err, 'Failed to load verification submissions.'), 'error')
     } finally {
       setLoading(false)
     }
-  }, [isAdmin, subType, subStatus, notify])
+  }, [isAdmin, subType, subStatus, subDistrict, notify])
 
   const loadLocationReports = useCallback(async () => {
     if (!isAdmin) return
@@ -209,7 +213,7 @@ export default function AdminDashboardPage() {
       if (activeTab === 'reports') loadReports()
       if (activeTab === 'events') loadEvents()
       if (activeTab === 'users') loadUsers()
-    }, 0)
+    }, 150)
     return () => clearTimeout(id)
   }, [activeTab, loadSubmissions, loadLocationReports, loadGallery, loadReports, loadEvents, loadUsers])
 
@@ -618,6 +622,18 @@ export default function AdminDashboardPage() {
                   </button>
                 ))}
               </div>
+              <select
+                className="form-select"
+                style={{ width: 'auto', minWidth: 165 }}
+                value={subDistrict}
+                onChange={(e) => setSubDistrict(e.target.value)}
+                aria-label="Filter submissions by Kerala district"
+              >
+                <option value="">All 14 Districts</option>
+                {KERALA_DISTRICTS.map((d) => (
+                  <option key={d.name} value={d.name}>{d.name}</option>
+                ))}
+              </select>
               <select
                 className="form-select"
                 style={{ width: 'auto', minWidth: 160 }}

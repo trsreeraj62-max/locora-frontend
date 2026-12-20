@@ -27,6 +27,52 @@ function mapCategoryBucket(rawCategory, listingType) {
   return 'tourist'
 }
 
+export function getCategoryPreviewImage(categorySlug = '', bucket = '') {
+  const s = String(categorySlug || '').toLowerCase()
+  const b = String(bucket || '').toLowerCase()
+
+  // Nature & Tourism
+  if (s.includes('waterfall')) return IMAGE_PATHS.waterfallMain
+  if (s.includes('beach')) return IMAGE_PATHS.beachKerala
+  if (s.includes('backwater') || s.includes('lake')) return IMAGE_PATHS.boatRace
+  if (s.includes('hill') || s.includes('viewpoint') || s.includes('trek')) return IMAGE_PATHS.hillsMunnar
+  if (s.includes('hidden') || s.includes('park')) return IMAGE_PATHS.forestStream
+  if (s.includes('temple') || s.includes('religious') || s.includes('heritage') || s.includes('fort')) {
+    return IMAGE_PATHS.templeHeritage
+  }
+
+  // Healthcare
+  if (s.includes('pharmacy') || s.includes('medical-lab')) return IMAGE_PATHS.pharmacyKerala
+  if (s.includes('hospital') || s.includes('clinic')) return IMAGE_PATHS.hospitalKerala
+
+  // Transport & Fuel
+  if (s.includes('petrol') || s.includes('ev-charg') || s.includes('repair')) return IMAGE_PATHS.petrolStation
+  if (s.includes('bus') || s.includes('railway') || s.includes('taxi')) return IMAGE_PATHS.busRailway
+  if (s.includes('parking') || b === 'parking') return IMAGE_PATHS.parkingNature
+
+  // Food & Cafe
+  if (s.includes('cafe') || s.includes('bak')) return IMAGE_PATHS.cafeBakery
+  if (s.includes('food') || s.includes('restaurant') || b === 'food') return IMAGE_PATHS.foodKerala
+
+  // Stays
+  if (s.includes('resort') || s.includes('hotel')) return IMAGE_PATHS.resortKerala
+  if (s.includes('hostel') || s.includes('lodge') || s.includes('homestay') || b === 'hostels') {
+    return IMAGE_PATHS.hostelEco
+  }
+
+  // Finance & Shopping
+  if (s.includes('bank') || s.includes('atm')) return IMAGE_PATHS.bankAtm
+  if (s.includes('supermarket') || s.includes('shopping') || s.includes('market')) {
+    return IMAGE_PATHS.shoppingMarket
+  }
+
+  // Entertainment & Events
+  if (s.includes('gaming') || s.includes('sport') || b === 'gaming') return IMAGE_PATHS.gamingLounge
+  if (s.includes('festival') || s.includes('event') || b === 'events') return IMAGE_PATHS.festivalKerala
+
+  return IMAGE_PATHS.hero
+}
+
 export function formatEntryFeeLabel(entryFeeType, entryFee) {
   if (entryFeeType === 'free') return 'Free entry'
   if (entryFeeType === 'paid' && entryFee !== null && entryFee !== undefined && Number(entryFee) > 0) {
@@ -104,6 +150,9 @@ export function normalizePlace(raw, index = 0) {
     categorySlug: typeof raw.category === 'object' ? raw.category?.slug || '' : '',
     subcategory,
     district: raw.district || null,
+    state: raw.state || 'Kerala',
+    locationId: raw.location_id ?? null,
+    localBodyType: raw.local_body_type || null,
     area: raw.area || null,
     locality: raw.locality || null,
     postalCode: raw.postal_code || null,
@@ -161,8 +210,14 @@ export function normalizePlace(raw, index = 0) {
     longitude: hasCoords ? lng : null,
     shortDescription: raw.short_description || null,
     description: raw.description || null,
-    // Strictly real approved photographs only — NO unrelated stock photo fallbacks
+    // Real approved uploaded photographs ONLY in `images`
     images: apiImages,
+    hasRealPhotos: apiImages.length > 0,
+    // Tasteful category-matched fallback strictly labeled as "Illustrative Preview" in UI
+    previewImage: getCategoryPreviewImage(
+      typeof raw.category === 'object' ? raw.category?.slug || '' : '',
+      bucket,
+    ),
     reviews: Array.isArray(raw.reviews) ? raw.reviews : [],
     contributor: raw.contributor || null,
     verifiedAt: raw.verified_at || null,
@@ -182,14 +237,30 @@ export function normalizeEvent(raw, index = 0) {
   else if (titleHay.includes('esport') || titleHay.includes('gaming')) fallbackImg = IMAGE_PATHS.gamingLounge
   else if (titleHay.includes('waterfall') || titleHay.includes('forest')) fallbackImg = IMAGE_PATHS.waterfallMain
 
-  const formatTime = (t) => (typeof t === 'string' && t.length >= 5 ? t.slice(0, 5) : t)
+  const formatTime = (t) => {
+    if (typeof t !== 'string' || !t.trim()) return ''
+    const match = t.trim().match(/^(\d{1,2}):(\d{2})/)
+    if (!match) return t.trim()
+    let hour = Number(match[1])
+    const min = match[2]
+    const ampm = hour >= 12 ? 'PM' : 'AM'
+    hour = hour % 12 || 12
+    return `${hour}:${min} ${ampm}`
+  }
+
+  const formatDate = (d) => {
+    if (!d || typeof d !== 'string') return ''
+    const parsed = new Date(`${d.slice(0, 10)}T00:00:00`)
+    if (Number.isNaN(parsed.getTime())) return d
+    return parsed.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+  }
 
   const dateText = raw.date
     ? raw.date
     : raw.start_date
       ? raw.end_date && raw.end_date !== raw.start_date
-        ? `${raw.start_date} – ${raw.end_date}`
-        : raw.start_date
+        ? `${formatDate(raw.start_date)} – ${formatDate(raw.end_date)}`
+        : formatDate(raw.start_date)
       : 'Date TBA'
 
   const timeText = raw.time
@@ -197,6 +268,14 @@ export function normalizeEvent(raw, index = 0) {
     : raw.start_time
       ? `${formatTime(raw.start_time)}${raw.end_time ? ` – ${formatTime(raw.end_time)}` : ''}`
       : 'Time not specified'
+
+  const numericFee = raw.entry_fee !== null && raw.entry_fee !== undefined && raw.entry_fee !== '' ? Number(raw.entry_fee) : null
+  const feeLabel =
+    numericFee === 0
+      ? 'Free entry'
+      : numericFee && Number.isFinite(numericFee) && numericFee > 0
+        ? `Entry ₹${numericFee.toLocaleString('en-IN')}`
+        : 'Community event'
 
   const lat = raw.latitude !== null && raw.latitude !== undefined && raw.latitude !== '' ? Number(raw.latitude) : null
   const lng = raw.longitude !== null && raw.longitude !== undefined && raw.longitude !== '' ? Number(raw.longitude) : null
@@ -217,9 +296,6 @@ export function normalizeEvent(raw, index = 0) {
     image: raw.image_url || raw.image || fallbackImg,
     highlights: Array.isArray(raw.highlights) && raw.highlights.length > 0
       ? raw.highlights
-      : [
-          raw.entry_fee === 0 ? 'Free entry' : raw.entry_fee ? `Entry ₹${raw.entry_fee}` : 'Community event',
-          raw.district || 'Kerala',
-        ],
+      : [feeLabel, raw.district || 'Kerala'],
   }
 }

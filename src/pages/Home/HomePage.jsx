@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { MapPin, MapPinPlus } from 'lucide-react'
+import { MapPinPlus } from 'lucide-react'
 import HeroSection from '../../components/HeroSection'
-import AreaDiscoverySection from '../../components/AreaDiscoverySection'
+import KeralaLocationSelector from '../../components/KeralaLocationSelector'
+import KeralaDiscoverySection from '../../components/KeralaDiscoverySection'
 import ExploreMap from '../../components/ExploreMap'
 import PlaceDetails from '../../components/PlaceDetails'
 import EventSection from '../../components/EventSection'
@@ -12,59 +13,41 @@ import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
 import { KERALA_DISTRICTS, detectCurrentLocation, haversineKm } from '../../services/locationService'
 
-const FOCUS_AREAS = [
-  {
-    slug: 'kannur',
-    title: 'Explore Kannur',
-    description: 'Beaches, forts, heritage sites, healthcare, transport, dining, and local services across Kannur.',
-  },
-  {
-    slug: 'payyanur',
-    title: 'Explore Payyanur',
-    description: 'Destinations, shrines, hospitals, transport hubs, food spots, parks, and services in Payyanur (Payyannur).',
-  },
-  {
-    slug: 'cherupuzha',
-    title: 'Explore Cherupuzha',
-    description: 'Highland communities, healthcare, fuel stations, eateries, stays, and essential services around Cherupuzha.',
-  },
-]
-
 export default function HomePage() {
-  const { user, isAuthenticated, isContributor, updateUserDistrict } = useAuth()
-  const { places, events, selectedPlaceId, setSelectedPlaceId, notify } = useAppData()
+  const { isAuthenticated, isContributor, updateUserDistrict } = useAuth()
+  const {
+    places,
+    events,
+    selectedPlaceId,
+    setSelectedPlaceId,
+    selectedDistrict,
+    selectedLocality,
+    gpsLocation,
+    setSelectedDistrict,
+    setSelectedLocality,
+    setGpsLocation,
+    notify,
+  } = useAppData()
   const navigate = useNavigate()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [activeCategory, setActiveCategory] = useState('all')
-  const [activeArea, setActiveArea] = useState('') // '' = District-wide (All)
-
-  // Distinct state: GPS-detected current location vs manually selected preferred district
-  const [gpsLocation, setGpsLocation] = useState(null)
   const [locationError, setLocationError] = useState('')
   const [locating, setLocating] = useState(false)
   const locateAbortRef = useRef(null)
-
-  const [manualDistrict, setManualDistrict] = useState(() => {
-    try {
-      return user?.district || localStorage.getItem('locora_manual_district') || ''
-    } catch {
-      return ''
-    }
-  })
-
-  const activeDistrict = manualDistrict || user?.district || ''
 
   const activeOrigin = useMemo(() => {
     if (gpsLocation?.latitude != null && gpsLocation?.longitude != null) {
       return [gpsLocation.latitude, gpsLocation.longitude]
     }
-    if (activeDistrict) {
-      const match = KERALA_DISTRICTS.find((d) => d.name.toLowerCase() === activeDistrict.toLowerCase())
+    if (selectedDistrict) {
+      const match = KERALA_DISTRICTS.find(
+        (d) => d.name.toLowerCase() === selectedDistrict.toLowerCase(),
+      )
       if (match) return [match.lat, match.lng]
     }
     return null
-  }, [gpsLocation, activeDistrict])
+  }, [gpsLocation, selectedDistrict])
 
   const placesWithDistances = useMemo(() => {
     if (!activeOrigin) return places
@@ -111,6 +94,12 @@ export default function HomePage() {
     try {
       const detected = await detectCurrentLocation({ signal: controller.signal })
       setGpsLocation(detected)
+      if (detected.district) {
+        const matched = KERALA_DISTRICTS.find(
+          (d) => d.name.toLowerCase() === detected.district.toLowerCase(),
+        )
+        if (matched) setSelectedDistrict(matched.name)
+      }
       if (detected.geocodeError) {
         notify(detected.geocodeError, 'info')
       } else {
@@ -119,7 +108,6 @@ export default function HomePage() {
           'success',
         )
       }
-      scrollToExplore()
     } catch (err) {
       if (err?.code === 'CANCELLED') return
       setGpsLocation(null)
@@ -131,18 +119,10 @@ export default function HomePage() {
   }
 
   const handleSelectDistrict = async (districtName) => {
-    setManualDistrict(districtName)
+    setSelectedDistrict(districtName)
+    setSelectedLocality('')
     setGpsLocation(null)
     setLocationError('')
-    try {
-      if (districtName) {
-        localStorage.setItem('locora_manual_district', districtName)
-      } else {
-        localStorage.removeItem('locora_manual_district')
-      }
-    } catch {
-      // Ignore storage errors
-    }
 
     if (isAuthenticated) {
       try {
@@ -152,32 +132,21 @@ export default function HomePage() {
       }
     }
     if (districtName) {
-      notify(`District set manually to ${districtName}.`, 'info')
+      notify(`Showing discovery across ${districtName} District.`, 'info')
+    } else {
+      notify('Showing discovery across all 14 districts of Kerala.', 'info')
     }
   }
 
   const handleAddNewPlaceClick = () => {
-    if (!isAuthenticated) {
-      notify('Please log in or register as a Local Contributor to add a new place.', 'info')
-      navigate('/login')
-      return
-    }
-    if (!isContributor) {
-      notify('Local Contributor access is required to submit new places, businesses, or events.', 'info')
-      return
-    }
     navigate('/add-place')
   }
 
-  const handleSelectAreaCardPlace = (place) => {
+  const handleSelectCardPlace = (place) => {
     setSelectedPlaceId(place.id)
     const el = document.getElementById('featured-destination')
     if (el) el.scrollIntoView({ behavior: 'smooth' })
   }
-
-  const visibleAreas = activeArea
-    ? FOCUS_AREAS.filter((a) => a.slug === activeArea)
-    : FOCUS_AREAS
 
   return (
     <>
@@ -191,63 +160,42 @@ export default function HomePage() {
         locating={locating}
         locationInfo={gpsLocation}
         locationError={locationError}
-        selectedDistrict={activeDistrict}
+        selectedDistrict={selectedDistrict}
         onSelectDistrict={handleSelectDistrict}
       />
 
-      {/* Equal Area Discovery Bar: Kannur District-wide + Kannur + Payyanur + Cherupuzha */}
+      {/* Kerala-Wide Reusable District & Locality Selector + Add New Place */}
       <section className="section-sm" style={{ paddingBottom: 0 }}>
-        <div className="container">
-          <div
-            className="card"
-            style={{
-              padding: '14px 18px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: '0.88rem', color: '#075B36' }}>
-                <MapPin size={16} /> Kannur District Focus:
-              </span>
-              {[
-                { id: '', label: 'All Kannur District' },
-                { id: 'kannur', label: 'Kannur' },
-                { id: 'payyanur', label: 'Payyanur' },
-                { id: 'cherupuzha', label: 'Cherupuzha' },
-              ].map((tab) => (
-                <button
-                  key={tab.id || 'all'}
-                  type="button"
-                  className={`filter-pill ${activeArea === tab.id ? 'active' : ''}`}
-                  onClick={() => setActiveArea(tab.id)}
-                >
-                  {tab.label}
-                </button>
-              ))}
+        <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <KeralaLocationSelector
+            district={selectedDistrict}
+            locality={selectedLocality}
+            onDistrictChange={handleSelectDistrict}
+            onLocalityChange={setSelectedLocality}
+            onUseLocation={handleUseLocation}
+            locating={locating}
+            gpsLocation={gpsLocation}
+            label="Explore Kerala"
+            compact
+          />
+          {isAuthenticated && isContributor && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleAddNewPlaceClick}>
+                <MapPinPlus size={15} /> Add New Place
+              </button>
             </div>
-            <button type="button" className="btn btn-primary btn-sm" onClick={handleAddNewPlaceClick}>
-              <MapPinPlus size={15} /> + Add New Place
-            </button>
-          </div>
+          )}
         </div>
       </section>
 
-      {/* Three Equal-Importance Local Discovery Sections */}
-      {visibleAreas.map((area) => (
-        <AreaDiscoverySection
-          key={area.slug}
-          areaSlug={area.slug}
-          title={area.title}
-          description={area.description}
-          places={placesWithDistances}
-          onSelectPlace={handleSelectAreaCardPlace}
-          onAddNewPlace={handleAddNewPlaceClick}
-        />
-      ))}
+      {/* Dynamic Kerala-Wide Discovery Sections (Real data only) */}
+      <KeralaDiscoverySection
+        places={placesWithDistances}
+        district={selectedDistrict}
+        locality={selectedLocality}
+        gpsLocation={gpsLocation}
+        onSelectPlace={handleSelectCardPlace}
+      />
 
       <ExploreMap
         places={placesWithDistances}
@@ -258,30 +206,33 @@ export default function HomePage() {
         onSelectPlace={setSelectedPlaceId}
         userCoords={gpsLocation ? [gpsLocation.latitude, gpsLocation.longitude] : null}
         userLocationLabel={gpsLocation?.label || null}
-        areaFilter={activeArea}
+        districtFilter={selectedDistrict}
+        localityFilter={selectedLocality}
       />
 
       <PlaceDetails place={featuredPlace} />
 
       <EventSection events={events} />
 
-      {/* Add a New Place Section */}
-      <section className="section-sm" id="add-place">
-        <div className="container">
-          <AddPlaceForm
-            compact
-            onSuccess={() => {
-              const el = document.getElementById('featured-destination')
-              if (el) el.scrollIntoView({ behavior: 'smooth' })
-            }}
-          />
-        </div>
-      </section>
+      {/* Add a New Place Section (Local Contributors & Administrators only) */}
+      {isAuthenticated && isContributor && (
+        <section className="section-sm" id="add-place">
+          <div className="container">
+            <AddPlaceForm
+              compact
+              onSuccess={() => {
+                const el = document.getElementById('featured-destination')
+                if (el) el.scrollIntoView({ behavior: 'smooth' })
+              }}
+            />
+          </div>
+        </section>
+      )}
 
       {/* Trip Planner Showcase */}
       <section className="section-sm" id="trip-planner">
         <div className="container">
-          <TripPlannerCard areaFilter={activeArea} />
+          <TripPlannerCard />
         </div>
       </section>
 
@@ -306,8 +257,8 @@ export default function HomePage() {
                 Explore more with LOCORA
               </h3>
               <p style={{ color: 'rgba(255,255,255,0.88)', fontSize: '0.94rem' }}>
-                Browse approved community photos, find nearby essential services, and manage your
-                contributions.
+                Browse approved community photos, discover live essential services across all 14
+                Kerala districts, and plan multi-stop routes.
               </p>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -327,7 +278,7 @@ export default function HomePage() {
                   color: '#fff',
                   borderColor: 'rgba(255,255,255,0.35)',
                 }}
-                onClick={() => navigate('/services')}
+                onClick={() => navigate(`/services${selectedDistrict ? `?district=${encodeURIComponent(selectedDistrict)}` : ''}`)}
               >
                 Essential Services
               </button>

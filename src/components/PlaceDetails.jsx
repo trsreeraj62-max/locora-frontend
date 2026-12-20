@@ -132,9 +132,37 @@ export default function PlaceDetails({ place }) {
 
         <div className="details-card card">
           <div className="details-grid">
-            {/* Left Gallery — Real approved photos only (no stock fallbacks) */}
+            {/* Left Gallery — Real approved photos first; clearly labeled preview fallback when none uploaded */}
             {hasRealPhotos ? (
               <PlaceGallery key={place.id} images={place.images} alt={place.name} />
+            ) : place.previewImage ? (
+              <div className="place-gallery">
+                <div className="gallery-main" style={{ position: 'relative' }}>
+                  <img
+                    src={place.previewImage}
+                    alt={`${place.name} (illustrative category preview)`}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      background: 'rgba(15, 23, 42, 0.78)',
+                      color: '#F8FAFC',
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      fontSize: '0.78rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <Camera size={15} style={{ flexShrink: 0 }} />
+                    <span>Illustrative category preview — no verified site photo uploaded yet.</span>
+                  </div>
+                </div>
+              </div>
             ) : (
               <div
                 style={{

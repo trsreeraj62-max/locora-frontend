@@ -38,8 +38,8 @@ const HIGHLIGHTS = [
   },
   {
     icon: Award,
-    title: 'Hidden Score Ranking',
-    desc: 'Smart calm-vs-crowd discovery scoring',
+    title: 'All 14 Districts',
+    desc: 'Kerala-wide discovery from Kasaragod to TVM',
   },
   {
     icon: Navigation,
@@ -98,7 +98,7 @@ export default function HeroSection({
               <Search size={20} className="hs-icon" />
               <input
                 type="text"
-                placeholder="Search waterfalls, tea hills, food shops, hostels..."
+                placeholder="Search places, food, services and destinations across Kerala..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 aria-label="Search destinations in Kerala"

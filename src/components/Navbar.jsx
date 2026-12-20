@@ -19,7 +19,7 @@ import NotificationPanel from './NotificationPanel'
 import './Navbar.css'
 
 export default function Navbar() {
-  const { user, isAuthenticated, isAdmin, logout } = useAuth()
+  const { user, isAuthenticated, isContributor, isAdmin, logout } = useAuth()
   const { notifications, markAllNotificationsRead, clearNotifications, apiConnected } = useAppData()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -112,22 +112,26 @@ export default function Navbar() {
             </button>
             {moreOpen && (
               <div className="nav-dropdown card">
-                <Link to="/add-place" className="dropdown-link" onClick={closeAll}>
-                  <MapPinPlus size={16} /> Add a New Place
-                </Link>
+                {isAuthenticated && isContributor && (
+                  <Link to="/add-place" className="dropdown-link" onClick={closeAll}>
+                    <MapPinPlus size={16} /> Add New Place
+                  </Link>
+                )}
                 <Link to="/dashboard" className="dropdown-link" onClick={closeAll}>
                   <LayoutDashboard size={16} /> My Dashboard
                 </Link>
                 {isAdmin && (
-                  <Link to="/admin" className="dropdown-link" onClick={closeAll}>
-                    <ShieldCheck size={16} /> Admin Console
-                  </Link>
+                  <>
+                    <Link to="/admin" className="dropdown-link" onClick={closeAll}>
+                      <ShieldCheck size={16} /> Admin Console
+                    </Link>
+                    <div className="dropdown-divider" />
+                    <div className="dropdown-status">
+                      <span className={`status-dot ${apiConnected ? 'live' : 'mock'}`} />
+                      {apiConnected ? 'Live Data Connected' : 'Offline Mode'}
+                    </div>
+                  </>
                 )}
-                <div className="dropdown-divider" />
-                <div className="dropdown-status">
-                  <span className={`status-dot ${apiConnected ? 'live' : 'mock'}`} />
-                  {apiConnected ? 'Laravel API Connected' : 'Local Preview Mode'}
-                </div>
               </div>
             )}
           </div>

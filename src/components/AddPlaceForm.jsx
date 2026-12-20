@@ -79,10 +79,11 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
     category_details: editPlace?.categoryDetails || {},
   }))
 
-  // Map search
+  // Map search & Kerala locality suggestions
   const [mapQuery, setMapQuery] = useState('')
   const [mapResults, setMapResults] = useState([])
   const [searchingMap, setSearchingMap] = useState(false)
+  const [localityOptions, setLocalityOptions] = useState([])
 
   // Real photos only (max 3 per submission)
   const [photoFiles, setPhotoFiles] = useState([])
@@ -149,6 +150,30 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, isContributor, submitted])
+
+  useEffect(() => {
+    let active = true
+    if (!form.district) {
+      const id = setTimeout(() => {
+        if (active) setLocalityOptions([])
+      }, 0)
+      return () => {
+        active = false
+        clearTimeout(id)
+      }
+    }
+    locationApi
+      .localities({ district: form.district })
+      .then((res) => {
+        if (active && Array.isArray(res?.data)) setLocalityOptions(res.data)
+      })
+      .catch(() => {
+        if (active) setLocalityOptions([])
+      })
+    return () => {
+      active = false
+    }
+  }, [form.district])
 
   const selectedCategory = useMemo(
     () => categories.find((c) => String(c.id) === String(form.category_id)),
@@ -530,7 +555,21 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
             </div>
             <div className="form-group">
               <label className="form-label">Town / Locality *</label>
-              <input className="form-input" value={form.locality} onChange={(e) => setForm({ ...form, locality: e.target.value })} placeholder="e.g., Payyambalam, Munnar" required />
+              <input
+                className="form-input"
+                list="kerala-locality-options"
+                value={form.locality}
+                onChange={(e) => setForm({ ...form, locality: e.target.value })}
+                placeholder="e.g., Payyanur, Kochi, Munnar, Vadakara"
+                required
+              />
+              <datalist id="kerala-locality-options">
+                {localityOptions.map((loc) => (
+                  <option key={loc.id} value={loc.name}>
+                    {loc.local_body_label && loc.local_body_label !== 'Area' ? loc.local_body_label : loc.district}
+                  </option>
+                ))}
+              </datalist>
               {errors.locality && <span className="form-error">{errors.locality}</span>}
             </div>
           </div>

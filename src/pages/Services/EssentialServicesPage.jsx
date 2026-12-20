@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import {
   AlertCircle,
+  BedDouble,
+  Building2,
+  Bus,
+  CheckCircle2,
   Clock,
+  Coffee,
   ExternalLink,
+  Flame,
   Fuel,
+  Gamepad2,
   Hospital,
+  Landmark,
   List,
   Loader2,
   LocateFixed,
@@ -18,18 +26,45 @@ import {
   Phone,
   Pill,
   RefreshCw,
+  Shield,
+  ShoppingBag,
+  ShoppingCart,
+  Stethoscope,
+  TestTube2,
+  TrainFront,
   UtensilsCrossed,
+  Zap,
 } from 'lucide-react'
+import KeralaLocationSelector from '../../components/KeralaLocationSelector'
 import { essentialServicesApi } from '../../services'
 import { getApiErrorMessage } from '../../services/api'
 import { KERALA_DISTRICTS, detectCurrentLocation } from '../../services/locationService'
+import { useAppData } from '../../context/AppDataContext'
 
 const SERVICE_CATEGORIES = [
   { id: 'hospital', label: 'Hospitals', icon: Hospital, color: '#DC2626' },
-  { id: 'fuel', label: 'Petrol Stations', icon: Fuel, color: '#D97706' },
-  { id: 'parking', label: 'Parking Areas', icon: ParkingCircle, color: '#0369A1' },
-  { id: 'restaurant', label: 'Restaurants', icon: UtensilsCrossed, color: '#138A4B' },
+  { id: 'clinic', label: 'Clinics', icon: Stethoscope, color: '#E11D48' },
   { id: 'pharmacy', label: 'Pharmacies', icon: Pill, color: '#7C3AED' },
+  { id: 'lab', label: 'Medical Labs', icon: TestTube2, color: '#9333EA' },
+  { id: 'fuel', label: 'Petrol Stations', icon: Fuel, color: '#D97706' },
+  { id: 'ev_charging', label: 'EV Charging', icon: Zap, color: '#059669' },
+  { id: 'parking', label: 'Parking', icon: ParkingCircle, color: '#0369A1' },
+  { id: 'bus_station', label: 'Bus Stations', icon: Bus, color: '#0284C7' },
+  { id: 'railway_station', label: 'Railway Stations', icon: TrainFront, color: '#1D4ED8' },
+  { id: 'police', label: 'Police Stations', icon: Shield, color: '#1E3A8A' },
+  { id: 'fire_station', label: 'Fire & Rescue', icon: Flame, color: '#B91C1C' },
+  { id: 'atm', label: 'ATMs', icon: Landmark, color: '#0F766E' },
+  { id: 'bank', label: 'Banks', icon: Building2, color: '#115E59' },
+  { id: 'restaurant', label: 'Restaurants', icon: UtensilsCrossed, color: '#138A4B' },
+  { id: 'cafe', label: 'Cafes', icon: Coffee, color: '#92400E' },
+  { id: 'bakery', label: 'Bakeries', icon: UtensilsCrossed, color: '#B45309' },
+  { id: 'hotel', label: 'Hotels', icon: BedDouble, color: '#6D28D9' },
+  { id: 'resort', label: 'Resorts', icon: BedDouble, color: '#7E22CE' },
+  { id: 'homestay', label: 'Homestays', icon: BedDouble, color: '#8B5CF6' },
+  { id: 'gaming', label: 'Gaming Centres', icon: Gamepad2, color: '#0F766E' },
+  { id: 'entertainment', label: 'Parks & Entertainment', icon: Gamepad2, color: '#15803D' },
+  { id: 'supermarket', label: 'Supermarkets', icon: ShoppingCart, color: '#EA580C' },
+  { id: 'shopping', label: 'Shopping & Markets', icon: ShoppingBag, color: '#C2410C' },
 ]
 
 function createServicePin(color, symbol) {
@@ -43,22 +78,64 @@ function createServicePin(color, symbol) {
 }
 
 export default function EssentialServicesPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const {
+    selectedDistrict,
+    selectedLocality,
+    gpsLocation,
+    setSelectedDistrict,
+    setSelectedLocality,
+    setGpsLocation,
+  } = useAppData()
+
   const initialCat = searchParams.get('category')
   const validInitialCat = SERVICE_CATEGORIES.some((c) => c.id === initialCat) ? initialCat : 'hospital'
+  const urlDistrict = searchParams.get('district') || ''
+  const urlLocality = searchParams.get('locality') || ''
 
   const [category, setCategory] = useState(validInitialCat)
-  const [origin, setOrigin] = useState(null) // { lat, lng, label, source: 'gps' | 'manual' }
-  const [radius, setRadius] = useState(5000)
+  const [radius, setRadius] = useState(10000)
   const [viewMode, setViewMode] = useState('map')
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState('')
+  const [pinnedOrigin, setPinnedOrigin] = useState(null) // manual map click pin
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+  const [warningMsg, setWarningMsg] = useState('')
   const [attribution, setAttribution] = useState('')
   const [services, setServices] = useState([])
   const [selectedService, setSelectedService] = useState(null)
   const [hasSearched, setHasSearched] = useState(false)
+
+  const effectiveDistrict = urlDistrict || selectedDistrict || ''
+  const effectiveLocality = urlLocality || (urlDistrict ? '' : selectedLocality) || ''
+
+  const activeOrigin = useMemo(() => {
+    if (pinnedOrigin) return pinnedOrigin
+    if (gpsLocation) {
+      return {
+        lat: gpsLocation.latitude,
+        lng: gpsLocation.longitude,
+        label: gpsLocation.label,
+        source: 'gps',
+        lowAccuracy: gpsLocation.lowAccuracy,
+      }
+    }
+    if (effectiveDistrict) {
+      const match = KERALA_DISTRICTS.find(
+        (d) => d.name.toLowerCase() === effectiveDistrict.toLowerCase(),
+      )
+      if (match) {
+        return {
+          lat: match.lat,
+          lng: match.lng,
+          label: [effectiveLocality, match.name].filter(Boolean).join(', '),
+          source: 'manual',
+        }
+      }
+    }
+    return null
+  }, [pinnedOrigin, gpsLocation, effectiveDistrict, effectiveLocality])
 
   const mapContainerRef = useRef(null)
   const mapRef = useRef(null)
@@ -71,65 +148,65 @@ export default function EssentialServicesPage() {
 
   const fetchServices = useCallback(
     async ({ force = false } = {}) => {
-      if (!origin) return
-      const reqKey = `${origin.lat.toFixed(4)}:${origin.lng.toFixed(4)}:${category}:${radius}`
-      if (!force && inFlightKeyRef.current === reqKey) return
+      const key = `${activeOrigin ? `${activeOrigin.lat.toFixed(3)}:${activeOrigin.lng.toFixed(3)}` : 'state'}:${effectiveDistrict}:${effectiveLocality}:${category}:${radius}`
+      if (!force && inFlightKeyRef.current === key) return
 
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
-      inFlightKeyRef.current = reqKey
+      inFlightKeyRef.current = key
 
       setLoading(true)
       setErrorMsg('')
+      setWarningMsg('')
       setHasSearched(true)
 
       try {
         const res = await essentialServicesApi.search({
-          lat: origin.lat,
-          lng: origin.lng,
+          lat: activeOrigin?.lat,
+          lng: activeOrigin?.lng,
+          district: effectiveDistrict,
+          locality: effectiveLocality,
           category,
           radius,
           signal: controller.signal,
         })
         const payload = res?.data
         setServices(Array.isArray(payload?.services) ? payload.services : [])
+        setWarningMsg(payload?.external_warning || '')
         setAttribution(
           payload?.attribution ||
-            'Map data © OpenStreetMap contributors. External results — not community-verified LOCORA listings.',
+            'Community-verified LOCORA listings are clearly marked. External results are © OpenStreetMap contributors.',
         )
         setSelectedService(null)
       } catch (err) {
-        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
-          return
-        }
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return
         setServices([])
         setErrorMsg(
           getApiErrorMessage(
             err,
-            'We could not load nearby services right now. Please try again in a moment.',
+            'We could not load services right now. Please try again in a moment.',
           ),
         )
       } finally {
-        if (inFlightKeyRef.current === reqKey) {
+        if (inFlightKeyRef.current === key) {
           inFlightKeyRef.current = ''
           setLoading(false)
         }
       }
     },
-    [origin, category, radius],
+    [activeOrigin, effectiveDistrict, effectiveLocality, category, radius],
   )
 
   useEffect(() => {
-    if (!origin) return
     const id = setTimeout(() => {
       fetchServices()
-    }, 0)
+    }, 60)
     return () => {
       clearTimeout(id)
       abortRef.current?.abort()
     }
-  }, [origin, fetchServices])
+  }, [fetchServices])
 
   const useCurrentLocation = async () => {
     if (locating) return
@@ -137,20 +214,43 @@ export default function EssentialServicesPage() {
     setLocationError('')
     try {
       const detected = await detectCurrentLocation()
-      setOrigin({
-        lat: detected.latitude,
-        lng: detected.longitude,
-        label: detected.label,
-        source: 'gps',
-        accuracy: detected.accuracy,
-        lowAccuracy: detected.lowAccuracy,
-      })
+      setPinnedOrigin(null)
+      setGpsLocation(detected)
+      if (detected.district) {
+        const match = KERALA_DISTRICTS.find(
+          (d) => d.name.toLowerCase() === detected.district.toLowerCase(),
+        )
+        if (match) {
+          setSelectedDistrict(match.name)
+          setSelectedLocality(detected.locality || '')
+        }
+      }
     } catch (err) {
-      // Never substitute a wrong/stale district when GPS fails
       setLocationError(err?.message || 'Unable to detect your current location.')
     } finally {
       setLocating(false)
     }
+  }
+
+  const handleDistrictChange = (nextDistrict) => {
+    setPinnedOrigin(null)
+    setGpsLocation(null)
+    setSelectedDistrict(nextDistrict)
+    setSelectedLocality('')
+    const next = new URLSearchParams(searchParams)
+    if (nextDistrict) next.set('district', nextDistrict)
+    else next.delete('district')
+    next.delete('locality')
+    setSearchParams(next)
+  }
+
+  const handleLocalityChange = (nextLocality) => {
+    setPinnedOrigin(null)
+    setSelectedLocality(nextLocality)
+    const next = new URLSearchParams(searchParams)
+    if (nextLocality) next.set('locality', nextLocality)
+    else next.delete('locality')
+    setSearchParams(next)
   }
 
   // Initialize Leaflet Map
@@ -158,8 +258,8 @@ export default function EssentialServicesPage() {
     if (viewMode !== 'map' || !mapContainerRef.current || mapRef.current) return
 
     const map = L.map(mapContainerRef.current, {
-      center: origin ? [origin.lat, origin.lng] : [10.45, 76.25],
-      zoom: origin ? 13 : 7,
+      center: activeOrigin ? [activeOrigin.lat, activeOrigin.lng] : [10.45, 76.25],
+      zoom: activeOrigin ? 12 : 7,
     })
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -168,10 +268,10 @@ export default function EssentialServicesPage() {
 
     map.on('click', (e) => {
       setLocationError('')
-      setOrigin({
+      setPinnedOrigin({
         lat: Number(e.latlng.lat.toFixed(5)),
         lng: Number(e.latlng.lng.toFixed(5)),
-        label: `Manually pinned (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`,
+        label: `Pinned (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`,
         source: 'manual',
       })
     })
@@ -188,7 +288,7 @@ export default function EssentialServicesPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode])
 
-  // Update markers whenever origin, radius, or services change
+  // Render markers
   useEffect(() => {
     const map = mapRef.current
     const layer = layerRef.current
@@ -197,39 +297,44 @@ export default function EssentialServicesPage() {
     layer.clearLayers()
     markerMapRef.current.clear()
 
-    if (!origin) return
+    const bounds = []
+    if (activeOrigin) {
+      L.circleMarker([activeOrigin.lat, activeOrigin.lng], {
+        radius: 9,
+        fillColor: activeOrigin.source === 'gps' ? '#138A4B' : '#0F172A',
+        color: '#FFFFFF',
+        weight: 3,
+        fillOpacity: 1,
+      })
+        .bindPopup(
+          `<strong>${activeOrigin.source === 'gps' ? 'Your Current Location (GPS)' : 'Selected Area Center'}</strong><br/>${activeOrigin.label}`,
+        )
+        .addTo(layer)
+      bounds.push([activeOrigin.lat, activeOrigin.lng])
 
-    L.circleMarker([origin.lat, origin.lng], {
-      radius: 9,
-      fillColor: origin.source === 'gps' ? '#138A4B' : '#0F172A',
-      color: '#FFFFFF',
-      weight: 3,
-      fillOpacity: 1,
-    })
-      .bindPopup(
-        `<strong>${origin.source === 'gps' ? 'Your Current Location (GPS)' : 'Manually Selected Location'}</strong><br/>${origin.label}`,
-      )
-      .addTo(layer)
-
-    L.circle([origin.lat, origin.lng], {
-      radius,
-      color: '#138A4B',
-      weight: 1.5,
-      fillColor: '#138A4B',
-      fillOpacity: 0.05,
-    }).addTo(layer)
+      L.circle([activeOrigin.lat, activeOrigin.lng], {
+        radius,
+        color: '#138A4B',
+        weight: 1.5,
+        fillColor: '#138A4B',
+        fillOpacity: 0.04,
+      }).addTo(layer)
+    }
 
     const symbol = activeMeta.label[0]
-    const bounds = [[origin.lat, origin.lng]]
     services.forEach((svc) => {
+      if (!Number.isFinite(Number(svc.latitude)) || !Number.isFinite(Number(svc.longitude))) return
+      const pinColor = svc.is_verified_community_listing ? '#075B36' : activeMeta.color
       const marker = L.marker([svc.latitude, svc.longitude], {
-        icon: createServicePin(activeMeta.color, symbol),
+        icon: createServicePin(pinColor, symbol),
       })
       marker.bindPopup(
-        `<div style="min-width:180px">
-          <div style="font-size:11px;color:#64748B;margin-bottom:2px;">External map listing</div>
+        `<div style="min-width:190px">
+          <div style="font-size:11px;color:${svc.is_verified_community_listing ? '#075B36' : '#64748B'};font-weight:700;margin-bottom:2px;">
+            ${svc.source_label || 'External map listing'}
+          </div>
           <strong>${svc.name}</strong><br/>
-          <span style="font-size:12px;">${svc.distance_km} km away</span>
+          ${svc.distance_km != null ? `<span style="font-size:12px;">${svc.distance_km} km away</span>` : ''}
           ${svc.address ? `<div style="font-size:12px;margin-top:4px;">${svc.address}</div>` : ''}
         </div>`,
       )
@@ -240,25 +345,27 @@ export default function EssentialServicesPage() {
     })
 
     if (bounds.length > 1) {
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 })
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 })
+    } else if (bounds.length === 1) {
+      map.setView(bounds[0], 12)
     } else {
-      map.setView([origin.lat, origin.lng], 13)
+      map.setView([10.45, 76.25], 7)
     }
-  }, [origin, radius, services, activeMeta, viewMode])
+  }, [activeOrigin, radius, services, activeMeta, viewMode])
 
   const focusServiceOnMap = (svc) => {
     setSelectedService(svc)
     const map = mapRef.current
     const marker = markerMapRef.current.get(svc.id)
-    if (map && viewMode === 'map') {
+    if (map && viewMode === 'map' && svc.latitude != null && svc.longitude != null) {
       map.setView([svc.latitude, svc.longitude], 16)
       marker?.openPopup()
     }
   }
 
   const directionsUrl = (svc) =>
-    origin
-      ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${origin.lat}%2C${origin.lng}%3B${svc.latitude}%2C${svc.longitude}`
+    activeOrigin
+      ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${activeOrigin.lat}%2C${activeOrigin.lng}%3B${svc.latitude}%2C${svc.longitude}`
       : `https://www.openstreetmap.org/?mlat=${svc.latitude}&mlon=${svc.longitude}#map=16/${svc.latitude}/${svc.longitude}`
 
   return (
@@ -267,12 +374,12 @@ export default function EssentialServicesPage() {
         <div className="section-header">
           <div>
             <span className="section-kicker">
-              <Navigation size={14} /> Nearby Essential Services
+              <Navigation size={14} /> Kerala-Wide Local Services
             </span>
-            <h1 className="section-title">Find Essential Services Near You</h1>
+            <h1 className="section-title">Services Across All 14 Kerala Districts</h1>
             <p className="section-subtitle">
-              Discover hospitals, petrol stations, parking areas, restaurants, and pharmacies using
-              your real GPS location, a manually selected district, or by clicking on the map.
+              Discover hospitals, clinics, petrol stations, EV charging, parking, banks, ATMs,
+              food spots, stays, gaming centres, and emergency services anywhere in Kerala.
             </p>
           </div>
           <div className="view-toggle">
@@ -293,7 +400,23 @@ export default function EssentialServicesPage() {
           </div>
         </div>
 
-        {/* External data notice */}
+        {/* Kerala-wide District & Locality Selector */}
+        <div style={{ marginBottom: 14 }}>
+          <KeralaLocationSelector
+            district={effectiveDistrict}
+            locality={effectiveLocality}
+            onDistrictChange={handleDistrictChange}
+            onLocalityChange={handleLocalityChange}
+            onUseLocation={useCurrentLocation}
+            locating={locating}
+            gpsLocation={gpsLocation}
+            showGpsButton
+            label="Service Area"
+            compact
+          />
+        </div>
+
+        {/* Source notice */}
         <div
           style={{
             background: '#EFF6FF',
@@ -302,7 +425,7 @@ export default function EssentialServicesPage() {
             borderRadius: 12,
             padding: '10px 14px',
             fontSize: '0.84rem',
-            marginBottom: 18,
+            marginBottom: 14,
             display: 'flex',
             alignItems: 'center',
             gap: 8,
@@ -310,14 +433,14 @@ export default function EssentialServicesPage() {
         >
           <AlertCircle size={16} />
           <span>
-            <strong>External Data Notice:</strong> Results below come from OpenStreetMap and are
-            separate from community-verified LOCORA listings.
+            <strong>Data Sources:</strong> Community-verified LOCORA listings are labeled
+            separately from live OpenStreetMap external results.
           </span>
         </div>
 
-        {/* Controls */}
-        <div className="card" style={{ padding: 16, marginBottom: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {/* Category Pills + Radius */}
+        <div className="card" style={{ padding: 14, marginBottom: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
             {SERVICE_CATEGORIES.map((cat) => {
               const Icon = cat.icon
               const active = category === cat.id
@@ -327,51 +450,24 @@ export default function EssentialServicesPage() {
                   type="button"
                   disabled={loading}
                   className={`filter-pill ${active ? 'active' : ''}`}
-                  onClick={() => setCategory(cat.id)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  onClick={() => {
+                    setCategory(cat.id)
+                    const next = new URLSearchParams(searchParams)
+                    next.set('category', cat.id)
+                    setSearchParams(next)
+                  }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.82rem' }}
                 >
-                  <Icon size={15} /> {cat.label}
+                  <Icon size={14} /> {cat.label}
                 </button>
               )
             })}
           </div>
 
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={useCurrentLocation}
-              disabled={locating}
-            >
-              <LocateFixed size={15} /> {locating ? 'Detecting location...' : 'Use My Current Location'}
-            </button>
-
             <select
               className="form-select"
-              style={{ width: 'auto', minWidth: 210 }}
-              value=""
-              onChange={(e) => {
-                const preset = KERALA_DISTRICTS.find((d) => d.name === e.target.value)
-                if (preset) {
-                  setLocationError('')
-                  setOrigin({
-                    lat: preset.lat,
-                    lng: preset.lng,
-                    label: `${preset.name} (manually selected)`,
-                    source: 'manual',
-                  })
-                }
-              }}
-            >
-              <option value="">Select district manually...</option>
-              {KERALA_DISTRICTS.map((d) => (
-                <option key={d.name} value={d.name}>{d.name}</option>
-              ))}
-            </select>
-
-            <select
-              className="form-select"
-              style={{ width: 'auto', minWidth: 140 }}
+              style={{ width: 'auto', minWidth: 150 }}
               value={radius}
               disabled={loading}
               onChange={(e) => setRadius(Number(e.target.value))}
@@ -380,20 +476,40 @@ export default function EssentialServicesPage() {
               <option value={5000}>Within 5 km</option>
               <option value={10000}>Within 10 km</option>
               <option value={20000}>Within 20 km</option>
+              <option value={35000}>Within 35 km</option>
             </select>
 
-            {origin && (
-              <span className="text-muted" style={{ fontSize: '0.82rem' }}>
-                <MapPin size={13} style={{ verticalAlign: 'middle' }} />{' '}
-                <strong>{origin.source === 'gps' ? 'GPS:' : 'Manual:'}</strong> {origin.label}
-                {origin.lowAccuracy ? ' (low accuracy)' : ''} · <strong>{services.length}</strong> results
-              </span>
-            )}
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={loading}
+              onClick={() => fetchServices({ force: true })}
+            >
+              <RefreshCw size={14} /> Refresh
+            </button>
+
+            <span className="text-muted" style={{ fontSize: '0.82rem' }}>
+              <MapPin size={13} style={{ verticalAlign: 'middle' }} />{' '}
+              {activeOrigin ? (
+                <>
+                  <strong>{activeOrigin.source === 'gps' ? 'GPS:' : 'Selected:'}</strong>{' '}
+                  {activeOrigin.label}
+                </>
+              ) : (
+                <strong>All Kerala (14 Districts)</strong>
+              )}{' '}
+              · <strong>{services.length}</strong> results
+            </span>
           </div>
 
           {locationError && (
             <div style={{ background: '#FEF3C7', color: '#92400E', padding: '10px 12px', borderRadius: 10, fontSize: '0.84rem' }}>
               {locationError}
+            </div>
+          )}
+          {warningMsg && (
+            <div style={{ background: '#FEF3C7', color: '#92400E', padding: '10px 12px', borderRadius: 10, fontSize: '0.84rem' }}>
+              {warningMsg}
             </div>
           )}
         </div>
@@ -417,7 +533,7 @@ export default function EssentialServicesPage() {
             <button
               type="button"
               className="btn btn-outline btn-sm"
-              disabled={loading || !origin}
+              disabled={loading}
               onClick={() => fetchServices({ force: true })}
             >
               <RefreshCw size={14} /> Retry
@@ -425,19 +541,19 @@ export default function EssentialServicesPage() {
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: viewMode === 'map' ? 'minmax(0, 1.7fr) minmax(280px, 1fr)' : '1fr', gap: 18 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: viewMode === 'map' ? 'minmax(0, 1.7fr) minmax(290px, 1fr)' : '1fr', gap: 18 }}>
           {viewMode === 'map' && (
             <div className="card" style={{ overflow: 'hidden', minHeight: 460 }}>
-              <div ref={mapContainerRef} style={{ width: '100%', height: 480 }} />
+              <div ref={mapContainerRef} style={{ width: '100%', height: 500 }} />
               {selectedService && (
                 <div style={{ padding: 14, borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                   <div>
-                    <span className="badge badge-neutral" style={{ marginBottom: 4 }}>
-                      External map listing
+                    <span className={`badge ${selectedService.is_verified_community_listing ? 'badge-green' : 'badge-neutral'}`} style={{ marginBottom: 4 }}>
+                      {selectedService.source_label || 'External map listing'}
                     </span>
                     <strong style={{ display: 'block' }}>{selectedService.name}</strong>
                     <small className="text-muted">
-                      {selectedService.distance_km} km away
+                      {selectedService.distance_km != null ? `${selectedService.distance_km} km away` : selectedService.district || 'Kerala'}
                       {selectedService.address ? ` · ${selectedService.address}` : ''}
                     </small>
                   </div>
@@ -454,30 +570,22 @@ export default function EssentialServicesPage() {
             </div>
           )}
 
-          <div className="card" style={{ padding: 16, maxHeight: viewMode === 'map' ? 560 : 'none', overflowY: 'auto' }}>
+          <div className="card" style={{ padding: 16, maxHeight: viewMode === 'map' ? 580 : 'none', overflowY: 'auto' }}>
             <h3 style={{ marginTop: 0, marginBottom: 12 }}>
-              {activeMeta.label} {origin && !loading ? `(${services.length})` : ''}
+              {activeMeta.label} {!loading ? `(${services.length})` : ''}
             </h3>
 
-            {!origin ? (
-              <div className="state-box" style={{ padding: '24px 12px' }}>
-                <LocateFixed size={28} />
-                <p>
-                  Click <strong>Use My Current Location</strong>, choose a district manually, or tap
-                  anywhere on the map to find nearby {activeMeta.label.toLowerCase()}.
-                </p>
-              </div>
-            ) : loading ? (
+            {loading ? (
               <div className="state-box" style={{ padding: '28px 12px' }}>
                 <Loader2 size={28} style={{ animation: 'spin 1s linear infinite' }} />
                 <p style={{ margin: '10px 0 0', fontWeight: 600 }}>Finding nearby services...</p>
               </div>
             ) : hasSearched && !errorMsg && services.length === 0 ? (
               <div className="state-box" style={{ padding: '24px 12px' }}>
-                <MapPin size={28} />
+                <LocateFixed size={28} />
                 <p>
-                  No {activeMeta.label.toLowerCase()} were found within {radius / 1000} km. Try a
-                  larger radius, another category, or retry.
+                  No {activeMeta.label.toLowerCase()} found for this selection yet. Try choosing a
+                  district, widening the radius, clicking the map, or retrying.
                 </p>
                 <button
                   type="button"
@@ -503,15 +611,33 @@ export default function EssentialServicesPage() {
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
                       <strong>{svc.name}</strong>
-                      <span className="badge badge-neutral" style={{ flexShrink: 0 }}>
-                        {svc.distance_km} km
+                      {svc.distance_km != null ? (
+                        <span className="badge badge-neutral" style={{ flexShrink: 0 }}>
+                          {svc.distance_km} km
+                        </span>
+                      ) : (
+                        svc.district && (
+                          <span className="badge badge-neutral" style={{ flexShrink: 0 }}>
+                            {svc.district}
+                          </span>
+                        )
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                      <small style={{ color: '#138A4B', fontWeight: 600 }}>{svc.category_label}</small>
+                      <span
+                        className={`badge ${svc.is_verified_community_listing ? 'badge-green' : 'badge-neutral'}`}
+                        style={{ fontSize: '0.68rem', padding: '2px 7px' }}
+                      >
+                        {svc.is_verified_community_listing ? (
+                          <><CheckCircle2 size={10} /> Verified</>
+                        ) : (
+                          'External OSM'
+                        )}
                       </span>
                     </div>
-                    <small style={{ display: 'block', color: '#138A4B', marginTop: 2 }}>
-                      {svc.category_label}
-                    </small>
                     {svc.address && (
-                      <div className="text-muted" style={{ fontSize: '0.82rem', marginTop: 4 }}>
+                      <div className="text-muted" style={{ fontSize: '0.8rem', marginTop: 4 }}>
                         <MapPin size={12} style={{ verticalAlign: 'middle' }} /> {svc.address}
                       </div>
                     )}

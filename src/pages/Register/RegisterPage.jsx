@@ -77,6 +77,10 @@ export default function RegisterPage() {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setErrorMsg('')
+    if (!password || password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      setErrorMsg('Password must be at least 8 characters and include both letters and numbers.')
+      return
+    }
     if (password !== passwordConfirmation) {
       setErrorMsg('Passwords do not match.')
       return
@@ -90,7 +94,7 @@ export default function RegisterPage() {
       const safeRole = role === 'contributor' ? 'contributor' : 'visitor'
       const res = await register({
         name: name.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         password,
         password_confirmation: passwordConfirmation,
         role: safeRole,
@@ -98,7 +102,12 @@ export default function RegisterPage() {
         declaration_version: declaration.version,
       })
       if (res.ok) {
-        notify('Welcome to LOCORA! Your account is ready.', 'success')
+        notify(
+          safeRole === 'contributor'
+            ? 'Welcome to LOCORA! Your Local Contributor account is ready.'
+            : 'Welcome to LOCORA! Your Visitor account is ready.',
+          'success',
+        )
         navigate('/')
       } else {
         setErrorMsg(res.message || 'Could not create account.')
@@ -348,13 +357,41 @@ export default function RegisterPage() {
           </div>
 
           {errorMsg && (
-            <div style={{ background: '#FEE2E2', color: '#991B1B', padding: '10px 12px', borderRadius: 10, fontSize: '0.86rem' }}>
+            <div
+              role="alert"
+              style={{
+                background: '#FEE2E2',
+                color: '#991B1B',
+                padding: '10px 12px',
+                borderRadius: 10,
+                fontSize: '0.86rem',
+                border: '1px solid #FCA5A5',
+              }}
+            >
               {errorMsg}
             </div>
           )}
 
+          <div
+            style={{
+              fontSize: '0.83rem',
+              color: '#075B36',
+              background: '#ECFDF5',
+              padding: '8px 12px',
+              borderRadius: 10,
+              fontWeight: 600,
+              textAlign: 'center',
+            }}
+          >
+            Selected Role: {role === 'contributor' ? 'Local Contributor' : 'Visitor'}
+          </div>
+
           <button type="submit" className="btn btn-primary btn-lg" disabled={loading}>
-            {loading ? 'Creating account...' : 'Create Account'}
+            {loading
+              ? 'Creating account...'
+              : role === 'contributor'
+                ? 'Create Local Contributor Account'
+                : 'Create Visitor Account'}
           </button>
 
           <p className="text-muted" style={{ fontSize: '0.86rem', textAlign: 'center' }}>

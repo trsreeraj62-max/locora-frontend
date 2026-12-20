@@ -14,11 +14,12 @@ import UserSidebar from '../../components/UserSidebar'
 import PlaceCard from '../../components/PlaceCard'
 import TripPlannerCard from '../../components/TripPlannerCard'
 import AddPlaceForm from '../../components/AddPlaceForm'
-import { normalizePlace } from '../../utils/normalizeApi'
+import { normalizeEvent, normalizePlace } from '../../utils/normalizeApi'
 import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
 import { contributionsService, galleryService } from '../../services'
 import { getApiErrorMessage } from '../../services/api'
+import AddEventModal from '../../components/AddEventModal'
 import '../../styles/Dashboard.css'
 
 function badgeForStatus(status) {
@@ -47,7 +48,9 @@ export default function UserDashboardPage() {
 
   const [activeTab, setActiveTab] = useState('overview')
   const [mySubmissions, setMySubmissions] = useState([])
+  const [myEvents, setMyEvents] = useState([])
   const [myPhotos, setMyPhotos] = useState([])
+  const [addEventOpen, setAddEventOpen] = useState(false)
   const [respondingId, setRespondingId] = useState(null)
   const [responseText, setResponseText] = useState('')
   const [editingPlace, setEditingPlace] = useState(null)
@@ -59,6 +62,12 @@ export default function UserDashboardPage() {
     try {
       const subRes = await contributionsService.getMine({ type: 'places', per_page: 30 })
       if (Array.isArray(subRes?.data)) setMySubmissions(subRes.data)
+    } catch {
+      // Keep empty when backend offline
+    }
+    try {
+      const evRes = await contributionsService.getMine({ type: 'events', per_page: 30 })
+      if (Array.isArray(evRes?.data)) setMyEvents(evRes.data)
     } catch {
       // Keep empty when backend offline
     }
@@ -113,7 +122,13 @@ export default function UserDashboardPage() {
             </button>
           </div>
         </div>
-      </section>
+        {addEventOpen && isContributor && (
+        <AddEventModal
+          onClose={() => setAddEventOpen(false)}
+          onSuccess={() => loadContributorData()}
+        />
+      )}
+    </section>
     )
   }
 
@@ -124,6 +139,7 @@ export default function UserDashboardPage() {
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           onLogout={handleLogout}
+          isContributor={isContributor}
         />
 
         <div className="dash-main">
@@ -157,7 +173,14 @@ export default function UserDashboardPage() {
                     className="btn btn-primary btn-sm"
                     onClick={() => navigate('/add-place')}
                   >
-                    + Add Hidden Place
+                    Add New Place
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => setAddEventOpen(true)}
+                  >
+                    Add Event
                   </button>
                 </>
               )}
@@ -173,22 +196,26 @@ export default function UserDashboardPage() {
             </div>
           </div>
 
-          {/* 4 KPI Cards */}
+          {/* KPI Cards (Hide contributor-only metrics for Visitors) */}
           <div className="kpi-grid">
-            <div className="kpi-card card">
-              <span className="kpi-icon"><MapPin size={22} /></span>
-              <div>
-                <small>My Submissions</small>
-                <strong>{mySubmissions.length}</strong>
-              </div>
-            </div>
-            <div className="kpi-card card">
-              <span className="kpi-icon"><Camera size={22} /></span>
-              <div>
-                <small>Gallery Photos</small>
-                <strong>{myPhotos.length}</strong>
-              </div>
-            </div>
+            {isContributor && (
+              <>
+                <div className="kpi-card card">
+                  <span className="kpi-icon"><MapPin size={22} /></span>
+                  <div>
+                    <small>My Submissions</small>
+                    <strong>{mySubmissions.length}</strong>
+                  </div>
+                </div>
+                <div className="kpi-card card">
+                  <span className="kpi-icon"><Camera size={22} /></span>
+                  <div>
+                    <small>Gallery Photos</small>
+                    <strong>{myPhotos.length}</strong>
+                  </div>
+                </div>
+              </>
+            )}
             <div className="kpi-card card">
               <span className="kpi-icon"><Bookmark size={22} /></span>
               <div>
@@ -258,7 +285,7 @@ export default function UserDashboardPage() {
               ) : !isContributor ? (
                 <p className="text-muted">Only Local Contributors and Administrators can submit places.</p>
               ) : mySubmissions.length === 0 ? (
-                <p className="text-muted">No submissions yet. Use &ldquo;Add Hidden Place&rdquo; to contribute.</p>
+                <p className="text-muted">No place submissions yet. Use &ldquo;Add New Place&rdquo; to contribute.</p>
               ) : (
                 <div className="table-wrap">
                   <table className="data-table">
@@ -335,6 +362,58 @@ export default function UserDashboardPage() {
                           </td>
                         </tr>
                       ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'events' && isContributor && (
+            <div className="panel-card card">
+              <div className="flex-between" style={{ marginBottom: 14 }}>
+                <h3 style={{ margin: 0 }}>My Event Submissions ({myEvents.length})</h3>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setAddEventOpen(true)}>
+                  Add Event
+                </button>
+              </div>
+              {myEvents.length === 0 ? (
+                <p className="text-muted">You have not submitted any events yet.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Event</th>
+                        <th>District</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {myEvents.map((ev) => {
+                        const norm = normalizeEvent(ev)
+                        return (
+                          <tr key={ev.id}>
+                            <td><strong>{ev.title}</strong></td>
+                            <td>{ev.district}</td>
+                            <td>{norm?.date || ev.start_date}</td>
+                            <td>
+                              <span className={`badge ${badgeForStatus(ev.verification_status)}`}>
+                                {ev.verification_label || labelForStatus(ev.verification_status)}
+                              </span>
+                            </td>
+                            <td>
+                              {ev.rejection_reason ? (
+                                <small style={{ color: '#B91C1C' }}>{ev.rejection_reason}</small>
+                              ) : (
+                                <small className="text-muted">—</small>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -440,6 +519,12 @@ export default function UserDashboardPage() {
           )}
         </div>
       </div>
+      {addEventOpen && isContributor && (
+        <AddEventModal
+          onClose={() => setAddEventOpen(false)}
+          onSuccess={() => loadContributorData()}
+        />
+      )}
     </section>
   )
 }

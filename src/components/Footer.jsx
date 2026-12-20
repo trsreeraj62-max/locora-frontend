@@ -40,7 +40,7 @@ export default function Footer() {
             <li><Link to="/dashboard">User Dashboard</Link></li>
             <li><Link to="/admin">Admin Dashboard</Link></li>
             <li><Link to="/login">Sign In</Link></li>
-            <li><Link to="/register">Become a Local Guide</Link></li>
+            <li><Link to="/register">Create Account</Link></li>
           </ul>
         </div>
 
@@ -56,8 +56,8 @@ export default function Footer() {
 
       <div className="footer-bottom">
         <div className="container footer-bottom-inner">
-          <span>© 2026 LOCORA. Built with React &amp; Vite.</span>
-          <span>Responsible & Eco-Friendly Travel Community</span>
+          <span>© 2026 LOCORA. All rights reserved.</span>
+          <span>Responsible &amp; Eco-Friendly Local Discovery</span>
         </div>
       </div>
     </footer>
