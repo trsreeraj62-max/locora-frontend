@@ -18,6 +18,7 @@ import { getApiErrorMessage } from '../services/api'
 import { KERALA_DISTRICTS } from '../services/locationService'
 import { useAuth } from '../context/AuthContext'
 import { useAppData } from '../context/AppDataContext'
+import AccessibilityFields from './AccessibilityFields'
 import './AddPlaceForm.css'
 
 const WEEKDAYS = [
@@ -39,7 +40,7 @@ function createEmptyWeeklyHours() {
 }
 
 export default function AddPlaceForm({ compact = false, editPlace = null, onSuccess, onCancel }) {
-  const { isAuthenticated, isContributor } = useAuth()
+  const { isAuthenticated, isContributor, isAdmin } = useAuth()
   const { notify, refreshPlaces } = useAppData()
 
   const isEditing = Boolean(editPlace?.id)
@@ -71,6 +72,14 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
     best_time_to_visit: editPlace?.bestTime || '',
     visit_duration: editPlace?.visitDuration || '',
     accessibility: editPlace?.accessibility || '',
+    accessibility_level: editPlace?.accessibilityDetails?.level || 'not_sure',
+    wheelchair_ramp: editPlace?.accessibilityDetails?.ramp || 'not_sure',
+    wheelchair_lift: editPlace?.accessibilityDetails?.lift || 'not_sure',
+    accessible_toilet: editPlace?.accessibilityDetails?.accessible_toilet || 'not_sure',
+    accessible_parking: editPlace?.accessibilityDetails?.accessible_parking || 'not_sure',
+    step_free_entrance: editPlace?.accessibilityDetails?.step_free_entrance || 'not_sure',
+    accessible_seating: editPlace?.accessibilityDetails?.accessible_seating || 'not_sure',
+    accessibility_notes: editPlace?.accessibilityDetails?.notes || '',
     parking_info: editPlace?.parkingInfo || '',
     facilities_text: Array.isArray(editPlace?.facilities) ? editPlace.facilities.join(', ') : '',
     activities_text: Array.isArray(editPlace?.suitableActivities) ? editPlace.suitableActivities.join(', ') : '',
@@ -403,6 +412,14 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
       best_time_to_visit: form.best_time_to_visit.trim() || null,
       visit_duration: form.visit_duration.trim() || null,
       accessibility: form.accessibility.trim() || null,
+      accessibility_level: form.accessibility_level || 'not_sure',
+      wheelchair_ramp: form.wheelchair_ramp || 'not_sure',
+      wheelchair_lift: form.wheelchair_lift || 'not_sure',
+      accessible_toilet: form.accessible_toilet || 'not_sure',
+      accessible_parking: form.accessible_parking || 'not_sure',
+      step_free_entrance: form.step_free_entrance || 'not_sure',
+      accessible_seating: form.accessible_seating || 'not_sure',
+      accessibility_notes: form.accessibility_notes.trim() || null,
       parking_info: form.parking_info.trim() || null,
       facilities,
       suitable_activities: suitableActivities,
@@ -415,7 +432,12 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
     try {
       if (isEditing) {
         const res = await placesService.update(editPlace.id, payload)
-        notify('Place updated and queued for Administrator re-verification if previously verified.', 'success')
+        notify(
+          isAdmin
+            ? 'Place updated successfully.'
+            : 'Place updated and queued for Administrator re-verification if previously verified.',
+          'success',
+        )
         refreshPlaces?.()
         onSuccess?.(res?.data)
       } else {
@@ -451,7 +473,12 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
 
         const res = await placesService.create(fd)
         setSubmitted(true)
-        notify('Place submitted successfully! Status: Pending Administrator verification.', 'success')
+        notify(
+          isAdmin
+            ? 'Place published directly and is now live on LOCORA!'
+            : 'Place submitted successfully! Status: Pending Administrator verification.',
+          'success',
+        )
         refreshPlaces?.()
         onSuccess?.(res?.data)
       }
@@ -487,8 +514,14 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
           <div className="ap-success-icon"><CheckCircle2 size={42} /></div>
           <h4>Thank you for contributing to LOCORA!</h4>
           <p>
-            Your place has been saved with status <strong>Pending</strong> and is awaiting
-            Administrator verification before appearing publicly.
+            {isAdmin ? (
+              <>Your place has been <strong>published directly</strong> and is now visible on the public website.</>
+            ) : (
+              <>
+                Your place has been saved with status <strong>Pending</strong> and is awaiting
+                Administrator verification before appearing publicly.
+              </>
+            )}
           </p>
           <button type="button" className="btn btn-primary" onClick={() => setSubmitted(false)}>
             Add Another Place
@@ -801,6 +834,14 @@ export default function AddPlaceForm({ compact = false, editPlace = null, onSucc
           <div className="form-group" style={{ marginTop: 12 }}>
             <label className="form-label">Additional Information</label>
             <textarea className="form-textarea" rows={2} value={form.additional_info} onChange={(e) => setForm({ ...form, additional_info: e.target.value })} />
+          </div>
+
+          <div style={{ marginTop: 14 }}>
+            <AccessibilityFields
+              value={form}
+              onChange={setForm}
+              isAdmin={isAdmin}
+            />
           </div>
         </section>
 

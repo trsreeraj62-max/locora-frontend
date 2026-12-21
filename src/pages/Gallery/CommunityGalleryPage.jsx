@@ -15,7 +15,7 @@ const CONTRIBUTION_TYPES = [
 ]
 
 export default function CommunityGalleryPage() {
-  const { isAuthenticated, isContributor } = useAuth()
+  const { isAuthenticated, isContributor, isAdmin } = useAuth()
   const { places, events, setSelectedPlaceId, notify } = useAppData()
   const navigate = useNavigate()
 
@@ -151,7 +151,13 @@ export default function CommunityGalleryPage() {
       if (uploadCaption.trim()) formData.append('caption', uploadCaption.trim())
 
       const res = await galleryService.upload(formData)
-      notify(res?.message || 'Photograph submitted and is pending Administrator approval.', 'success')
+      notify(
+        res?.message ||
+          (isAdmin
+            ? 'Photograph published directly to the community gallery!'
+            : 'Photograph submitted and is pending Administrator approval.'),
+        'success',
+      )
       resetUploadModal()
       fetchGallery()
     } catch (err) {
@@ -513,8 +519,14 @@ export default function CommunityGalleryPage() {
               )}
 
               <small className="text-muted">
-                Newly submitted photos start as <strong>Pending</strong> and are visible only to you
-                and Administrators until approved.
+                {isAdmin ? (
+                  <>As an Administrator, this photograph will be <strong>published immediately</strong> to the public gallery.</>
+                ) : (
+                  <>
+                    Newly submitted photos start as <strong>Pending</strong> and are visible only to you
+                    and Administrators until approved.
+                  </>
+                )}
               </small>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -522,7 +534,10 @@ export default function CommunityGalleryPage() {
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={uploading}>
-                  <Upload size={15} /> {uploading ? 'Submitting...' : 'Submit for Approval'}
+                  <Upload size={15} />{' '}
+                  {uploading
+                    ? isAdmin ? 'Publishing...' : 'Submitting...'
+                    : isAdmin ? 'Publish Photo Now' : 'Submit for Approval'}
                 </button>
               </div>
             </form>

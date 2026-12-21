@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { LocateFixed, MapPin, Search, X } from 'lucide-react'
+import { MapPin, Search, X } from 'lucide-react'
 import { locationApi } from '../services'
 import { KERALA_DISTRICTS } from '../services/locationService'
 
@@ -14,11 +14,7 @@ export default function KeralaLocationSelector({
   locality = '',
   onDistrictChange,
   onLocalityChange,
-  onUseLocation,
-  locating = false,
-  gpsLocation = null,
   showCounts = true,
-  showGpsButton = false,
   compact = false,
   label = 'Location Filter',
 }) {
@@ -210,17 +206,6 @@ export default function KeralaLocationSelector({
               </button>
             )}
           </div>
-
-          {showGpsButton && onUseLocation && (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={onUseLocation}
-              disabled={locating}
-            >
-              <LocateFixed size={14} /> {locating ? 'Detecting...' : 'Use My Location'}
-            </button>
-          )}
         </div>
 
         {(district || locality) && (
@@ -268,13 +253,6 @@ export default function KeralaLocationSelector({
               {loc.name} · {loc.district}
             </button>
           ))}
-        </div>
-      )}
-
-      {gpsLocation?.source === 'gps' && (
-        <div style={{ fontSize: '0.79rem', color: '#075B36' }}>
-          <strong>GPS Active:</strong> {gpsLocation.label}
-          {gpsLocation.lowAccuracy ? ' (Low accuracy — retry outdoors)' : ''}
         </div>
       )}
     </div>

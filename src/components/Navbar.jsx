@@ -9,7 +9,6 @@ import {
   LogIn,
   LogOut,
   MapPinPlus,
-  Search,
   ShieldCheck,
   User,
 } from 'lucide-react'
@@ -28,8 +27,6 @@ export default function Navbar() {
   const [moreOpen, setMoreOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [quickQuery, setQuickQuery] = useState('')
 
   const navRef = useRef(null)
   const unreadCount = isAuthenticated ? notifications.filter((n) => n.unread).length : 0
@@ -45,14 +42,6 @@ export default function Navbar() {
     document.addEventListener('mousedown', handleOutside)
     return () => document.removeEventListener('mousedown', handleOutside)
   }, [])
-
-  const handleQuickSearch = (e) => {
-    e.preventDefault()
-    if (!quickQuery.trim()) return
-    setSearchOpen(false)
-    navigate(`/explore?q=${encodeURIComponent(quickQuery.trim())}`)
-    setQuickQuery('')
-  }
 
   const closeAll = () => {
     setMoreOpen(false)
@@ -140,19 +129,6 @@ export default function Navbar() {
         {/* Right Controls */}
         {!isAuthPage && (
           <div className="nav-actions">
-            <button
-              type="button"
-              className="nav-icon-btn"
-              aria-label="Search destinations"
-              onClick={() => {
-                setSearchOpen((v) => !v)
-                setNotifOpen(false)
-                setUserMenuOpen(false)
-              }}
-            >
-              <Search size={19} />
-            </button>
-
             {isAuthenticated && (
               <div className="nav-dropdown-wrap">
                 <button
@@ -243,32 +219,6 @@ export default function Navbar() {
           </div>
         )}
       </div>
-
-      {/* Expandable Quick Search Bar */}
-      {!isAuthPage && searchOpen && (
-        <div className="quick-search-bar">
-          <form className="container quick-search-form" onSubmit={handleQuickSearch}>
-            <Search size={18} className="qs-icon" />
-            <input
-              type="text"
-              placeholder="Search Kannur, Payyanur, Cherupuzha, waterfalls, hospitals..."
-              value={quickQuery}
-              onChange={(e) => setQuickQuery(e.target.value)}
-              autoFocus
-            />
-            <button type="submit" className="btn btn-primary btn-sm">
-              Search
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setSearchOpen(false)}
-            >
-              Close
-            </button>
-          </form>
-        </div>
-      )}
     </header>
   )
 }

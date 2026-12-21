@@ -13,8 +13,58 @@ const api = axios.create({
   },
 })
 
-// Attach saved Sanctum / Bearer token automatically when available
+export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please log in again.'
+
+export function clearStoredAuthSession() {
+  try {
+    localStorage.removeItem('locora_token')
+    localStorage.removeItem('locora_user')
+    localStorage.removeItem('locora_expires_at')
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isStoredSessionExpired() {
+  try {
+    const token = localStorage.getItem('locora_token')
+    if (!token) return false
+    const expiresAt = localStorage.getItem('locora_expires_at')
+    if (!expiresAt) return false
+    const ms = new Date(expiresAt).getTime()
+    return Number.isFinite(ms) && Date.now() >= ms
+  } catch {
+    return false
+  }
+}
+
+function notifySessionExpired() {
+  clearStoredAuthSession()
+  try {
+    sessionStorage.setItem('locora_session_expired', '1')
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('locora:session-expired'))
+  }
+}
+
+// Attach saved Sanctum / Bearer token automatically when valid & unexpired
 api.interceptors.request.use((config) => {
+  const url = String(config?.url || '')
+  const isLoginOrRegister = url.includes('/auth/login') || url.includes('/auth/register')
+  if (!isLoginOrRegister && isStoredSessionExpired()) {
+    notifySessionExpired()
+    const err = new Error(SESSION_EXPIRED_MESSAGE)
+    err.code = 'SESSION_EXPIRED'
+    err.response = {
+      status: 401,
+      data: { success: false, code: 'session_expired', message: SESSION_EXPIRED_MESSAGE },
+    }
+    return Promise.reject(err)
+  }
+
   const token = localStorage.getItem('locora_token')
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -22,11 +72,25 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-// Retry transient single-threaded dev server hiccups once on safe GET requests
+// Retry transient single-threaded dev server hiccups once on safe GET requests;
+// handle backend-enforced 72-hour session expiry cleanly.
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error?.config
+    const url = String(config?.url || '')
+    const isAuthAttempt = url.includes('/auth/login') || url.includes('/auth/register')
+    const status = error?.response?.status
+    const code = error?.response?.data?.code
+
+    if (
+      !isAuthAttempt &&
+      status === 401 &&
+      (code === 'session_expired' || Boolean(localStorage.getItem('locora_token')))
+    ) {
+      notifySessionExpired()
+    }
+
     const isGet = (config?.method || '').toLowerCase() === 'get'
     const isTransient =
       error?.message === 'Network Error' || error?.code === 'ECONNABORTED'

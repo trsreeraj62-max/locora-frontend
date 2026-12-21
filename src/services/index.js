@@ -51,14 +51,6 @@ export const locationApi = {
     })
     return data
   },
-  async reverseGeocode(lat, lng, signal) {
-    const { data } = await api.get('/location/reverse-geocode', {
-      params: { lat, lng },
-      timeout: 12000,
-      signal,
-    })
-    return data
-  },
   async search(q, signal, district = '') {
     const params = { q }
     if (district && district !== 'Kerala') params.district = district
@@ -187,14 +179,42 @@ export const galleryService = {
 }
 
 export const essentialServicesApi = {
-  async search({ lat, lng, district, locality, category, radius = 10000, signal }) {
-    const params = { category, radius }
+  async search({
+    lat,
+    lng,
+    district,
+    locality,
+    category,
+    radius = 10000,
+    scope = 'radius',
+    openNow = false,
+    wheelchair = false,
+    partiallyAccessible = false,
+    ramp = false,
+    lift = false,
+    accessibleToilet = false,
+    accessibleParking = false,
+    freeParking = false,
+    signal,
+  }) {
+    const params = { category, scope }
+    if (scope === 'radius' && Number.isFinite(Number(radius))) {
+      params.radius = Math.max(500, Math.min(500000, Math.round(Number(radius))))
+    }
     if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
       params.lat = lat
       params.lng = lng
     }
-    if (district && district !== 'Kerala') params.district = district
-    if (locality) params.locality = locality
+    if (district && district !== 'Kerala' && scope !== 'kerala') params.district = district
+    if (locality && scope !== 'kerala') params.locality = locality
+    if (openNow) params.open_now = 1
+    if (wheelchair) params.wheelchair = 1
+    if (partiallyAccessible) params.partially_accessible = 1
+    if (ramp) params.ramp = 1
+    if (lift) params.lift = 1
+    if (accessibleToilet) params.accessible_toilet = 1
+    if (accessibleParking) params.accessible_parking = 1
+    if (freeParking) params.free_parking = 1
     const { data } = await api.get('/essential-services', {
       params,
       timeout: 22000,
@@ -266,6 +286,30 @@ export const adminService = {
   },
   async rejectEvent(eventId, reason, notes = '') {
     const { data } = await api.post(`/admin/events/${eventId}/reject`, { reason, notes })
+    return data
+  },
+  async requestEventCorrection(eventId, reason, notes = '') {
+    const { data } = await api.post(`/admin/events/${eventId}/request-correction`, { reason, notes })
+    return data
+  },
+  async updatePlaceAccessibility(placeId, payload) {
+    const { data } = await api.patch(`/admin/places/${placeId}/accessibility`, payload)
+    return data
+  },
+  async updateEventAccessibility(eventId, payload) {
+    const { data } = await api.patch(`/admin/events/${eventId}/accessibility`, payload)
+    return data
+  },
+  async deletePlace(placeId) {
+    const { data } = await api.delete(`/admin/places/${placeId}`)
+    return data
+  },
+  async deleteEvent(eventId) {
+    const { data } = await api.delete(`/admin/events/${eventId}`)
+    return data
+  },
+  async getAuditLogs(params = {}) {
+    const { data } = await api.get('/admin/audit-logs', { params })
     return data
   },
   async getReports(params = {}) {

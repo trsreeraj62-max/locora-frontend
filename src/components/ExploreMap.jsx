@@ -3,6 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { List, Map as MapIcon, MapPin, MapPinOff, Navigation, SlidersHorizontal, Star } from 'lucide-react'
 import { KERALA_CENTER } from '../data/mockData'
+import { isValidCoordinatePair, isVehicleParkingCategory } from '../utils/normalizeApi'
 import NearbyServices from './NearbyServices'
 import PlaceCard from './PlaceCard'
 import ReportLocationModal from './ReportLocationModal'
@@ -37,8 +38,21 @@ const CATEGORY_COLORS = {
 const FACILITY_FILTERS = [
   { id: 'open_now', label: 'Open Now' },
   { id: 'wheelchair', label: 'Wheelchair Accessible' },
+  { id: 'partial_accessible', label: 'Partially Accessible' },
+  { id: 'ramp', label: 'Ramp Available' },
+  { id: 'lift', label: 'Lift Available' },
+  { id: 'accessible_toilet', label: 'Accessible Toilet' },
+  { id: 'accessible_parking', label: 'Accessible Parking' },
   { id: 'free_parking', label: 'Free Parking' },
 ]
+
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
 
 function createPinIcon(category, active = false) {
   const style = CATEGORY_COLORS[category] || CATEGORY_COLORS.tourist
@@ -54,13 +68,12 @@ function createPinIcon(category, active = false) {
 
 export default function ExploreMap({
   places,
+  events = [],
   activeCategory,
   onCategoryChange,
   searchQuery,
   selectedPlaceId,
   onSelectPlace,
-  userCoords,
-  userLocationLabel,
   focusedEvent,
   areaFilter = '',
   districtFilter = '',
@@ -103,14 +116,17 @@ export default function ExploreMap({
       }
       if (activeCategory !== 'all') {
         const slug = (p.categorySlug || '').toLowerCase()
-        if (activeCategory === 'hidden' && !['hidden-places', 'hidden-beaches'].includes(slug)) return false
+        if (activeCategory === 'events') return false
+        else if (activeCategory === 'hidden' && !['hidden-places', 'hidden-beaches'].includes(slug)) return false
         else if (activeCategory === 'beaches' && !['beaches', 'hidden-beaches'].includes(slug)) return false
         else if (activeCategory === 'waterfalls' && slug !== 'waterfalls') return false
         else if (activeCategory === 'hills' && !['hill-stations', 'viewpoints', 'trekking-hiking'].includes(slug)) return false
         else if (activeCategory === 'nature' && !['parks', 'backwaters-lakes', 'trekking-hiking', 'viewpoints'].includes(slug)) return false
         else if (activeCategory === 'historical' && !['forts-monuments', 'heritage-culture'].includes(slug)) return false
         else if (activeCategory === 'religious' && slug !== 'religious-places') return false
-        else if (['tourist', 'food', 'parking', 'hostels', 'gaming'].includes(activeCategory) && p.category !== activeCategory) return false
+        else if (activeCategory === 'parking') {
+          if (!isVehicleParkingCategory({ slug: p.categorySlug, name: p.subcategory }, p.name)) return false
+        } else if (['tourist', 'food', 'hostels', 'gaming'].includes(activeCategory) && p.category !== activeCategory) return false
       }
       if (searchQuery?.trim()) {
         const q = searchQuery.toLowerCase().trim()
@@ -119,9 +135,15 @@ export default function ExploreMap({
         if (!hay.includes(q) && !hay.includes(qNorm)) return false
       }
       if (radiusKm < 1000 && p.distanceKm !== null && p.distanceKm > radiusKm) return false
+      const ad = p.accessibilityDetails || {}
       if (activeFacilities.includes('open_now') && p.openNow !== true) return false
-      if (activeFacilities.includes('wheelchair') && !p.wheelchairAccessible) return false
-      if (activeFacilities.includes('free_parking') && !p.freeParking) return false
+      if (activeFacilities.includes('wheelchair') && p.wheelchairAccessible !== true && ad.level !== 'yes') return false
+      if (activeFacilities.includes('partial_accessible') && ad.level !== 'partial') return false
+      if (activeFacilities.includes('ramp') && ad.ramp !== 'yes') return false
+      if (activeFacilities.includes('lift') && ad.lift !== 'yes') return false
+      if (activeFacilities.includes('accessible_toilet') && ad.accessible_toilet !== 'yes') return false
+      if (activeFacilities.includes('accessible_parking') && ad.accessible_parking !== 'yes') return false
+      if (activeFacilities.includes('free_parking') && p.freeParking !== true) return false
       return true
     })
   }, [places, districtFilter, localityFilter, areaFilter, categorySlugFilter, activeCategory, searchQuery, radiusKm, activeFacilities])
@@ -173,24 +195,6 @@ export default function ExploreMap({
 
     layer.clearLayers()
 
-    if (userCoords) {
-      L.circleMarker(userCoords, {
-        radius: 9,
-        fillColor: '#28A745',
-        color: '#FFFFFF',
-        weight: 3,
-        fillOpacity: 1,
-      })
-        .bindPopup(
-          `<div style="padding:8px 10px;">
-            <strong style="color:#075B36;">Your Current Location (GPS)</strong>
-            ${userLocationLabel ? `<div style="font-size:12px;margin-top:2px;">${userLocationLabel}</div>` : ''}
-            <div style="font-size:11px;color:#64748B;margin-top:2px;">${userCoords[0].toFixed(5)}, ${userCoords[1].toFixed(5)}</div>
-          </div>`,
-        )
-        .addTo(layer)
-    }
-
     // Event marker when navigated from Events section with exact coordinates
     let focusedEventCoords = null
     if (
@@ -204,13 +208,13 @@ export default function ExploreMap({
       })
       evMarker.bindPopup(
         `<div class="map-popup-card">
-          ${focusedEvent.image ? `<img src="${focusedEvent.image}" alt="${focusedEvent.title}" />` : ''}
+          ${focusedEvent.image ? `<img src="${escapeHtml(focusedEvent.image)}" alt="${escapeHtml(focusedEvent.title)}" />` : ''}
           <div class="map-popup-body">
-            <span class="map-popup-cat">Event · ${focusedEvent.district}</span>
-            <strong>${focusedEvent.title}</strong>
+            <span class="map-popup-cat">Event · ${escapeHtml(focusedEvent.district)}</span>
+            <strong>${escapeHtml(focusedEvent.title)}</strong>
             <div class="map-popup-meta">
-              <span>${focusedEvent.date}</span>
-              <span>${focusedEvent.location}</span>
+              <span>${escapeHtml(focusedEvent.date)}</span>
+              <span>${escapeHtml(focusedEvent.location)}</span>
             </div>
           </div>
         </div>`,
@@ -221,24 +225,24 @@ export default function ExploreMap({
 
     const bounds = []
     filteredPlaces.forEach((place) => {
-      if (!place.coordinates) return
-      const isSelected = place.id === selectedPlaceId
+      if (!place.coordinates || !isValidCoordinatePair(place.coordinates[0], place.coordinates[1])) return
+      const isSelected = String(place.id) === String(selectedPlaceId)
       const marker = L.marker(place.coordinates, {
         icon: createPinIcon(place.category, isSelected),
       })
 
       const popupHtml = `
         <div class="map-popup-card">
-          ${place.images?.[0] ? `<img src="${place.images[0]}" alt="${place.name}" />` : ''}
+          ${place.images?.[0] ? `<img src="${escapeHtml(place.images[0])}" alt="${escapeHtml(place.name)}" />` : ''}
           <div class="map-popup-body">
-            <span class="map-popup-cat">${place.subcategory || place.category} · ${place.district || 'Kerala'}</span>
-            <strong>${place.name}</strong>
+            <span class="map-popup-cat">${escapeHtml(place.subcategory || place.category)} · ${escapeHtml(place.district || 'Kerala')}</span>
+            <strong>${escapeHtml(place.name)}</strong>
             <div class="map-popup-meta">
-              ${place.rating !== null && place.reviewCount > 0 ? `<span>★ ${place.rating}</span>` : '<span>No reviews</span>'}
-              ${place.distanceKm !== null ? `<span>${place.distanceKm} km</span>` : ''}
+              ${place.rating !== null && place.reviewCount > 0 ? `<span>★ ${escapeHtml(place.rating)}</span>` : '<span>No reviews</span>'}
+              ${place.distanceKm !== null ? `<span>${escapeHtml(place.distanceKm)} km</span>` : ''}
             </div>
             <div style="font-size:10px;color:#64748B;margin-top:3px;">
-              ${place.dataSource === 'external_osm' ? 'External Map Data (OSM)' : place.verificationLabel || 'Pending'}
+              ${place.dataSource === 'external_osm' ? 'External Map Data (OSM)' : escapeHtml(place.verificationLabel || 'Pending')}
             </div>
           </div>
         </div>
@@ -251,19 +255,37 @@ export default function ExploreMap({
       bounds.push(place.coordinates)
     })
 
+    if (activeCategory === 'events') {
+      const normDist = (districtFilter || '').trim().toLowerCase()
+      const normLoc = (localityFilter || '').trim().toLowerCase()
+      events
+        .filter((ev) => {
+          if (normDist && (ev.district || '').trim().toLowerCase() !== normDist) return false
+          if (normLoc && !`${ev.location || ''} ${ev.title || ''}`.toLowerCase().includes(normLoc)) return false
+          return true
+        })
+        .forEach((ev) => {
+          if (!isValidCoordinatePair(ev.latitude, ev.longitude)) return
+          const coords = [Number(ev.latitude), Number(ev.longitude)]
+          L.marker(coords, { icon: createPinIcon('events', true) })
+            .bindPopup(
+              `<div class="map-popup-card"><div class="map-popup-body"><span class="map-popup-cat">Event · ${escapeHtml(ev.district || 'Kerala')}</span><strong>${escapeHtml(ev.title)}</strong><div class="map-popup-meta"><span>${escapeHtml(ev.date)}</span></div></div></div>`,
+            )
+            .addTo(layer)
+          bounds.push(coords)
+        })
+    }
+
     if (focusedEventCoords) {
       map.setView(focusedEventCoords, 14)
-    } else if (userCoords && bounds.length === 0) {
-      map.setView(userCoords, 13)
     } else if (bounds.length > 1) {
-      if (userCoords) bounds.push(userCoords)
       map.fitBounds(bounds, { padding: [46, 46], maxZoom: 12 })
     } else if (bounds.length === 1) {
       map.setView(bounds[0], 13)
     }
-  }, [filteredPlaces, selectedPlaceId, userCoords, userLocationLabel, focusedEvent, onSelectPlace, viewMode])
+  }, [filteredPlaces, events, activeCategory, districtFilter, localityFilter, selectedPlaceId, focusedEvent, onSelectPlace, viewMode])
 
-  const selectedPlace = places.find((p) => p.id === selectedPlaceId)
+  const selectedPlace = places.find((p) => String(p.id) === String(selectedPlaceId))
 
   return (
     <section className="section explore-section" id="explore-map">
@@ -322,12 +344,26 @@ export default function ExploreMap({
                 <button
                   key={fac.id}
                   type="button"
+                  aria-pressed={activeFacilities.includes(fac.id)}
                   className={`facility-chip ${activeFacilities.includes(fac.id) ? 'active' : ''}`}
                   onClick={() => toggleFacility(fac.id)}
                 >
                   {fac.label}
                 </button>
               ))}
+              {(activeFacilities.length > 0 || activeCategory !== 'all' || radiusKm < 1000) && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    onCategoryChange('all')
+                    setActiveFacilities([])
+                    setRadiusKm(1000)
+                  }}
+                >
+                  Clear All Filters
+                </button>
+              )}
             </div>
 
             <div className="radius-control">
@@ -431,8 +467,14 @@ export default function ExploreMap({
           {/* Right Nearby Services Panel */}
           <aside className="nearby-aside">
             <NearbyServices
+              places={places}
+              events={events}
               activeCategory={activeCategory}
               onSelectCategory={onCategoryChange}
+              onSelectPlace={onSelectPlace}
+              hasUserOrigin={Boolean(districtFilter)}
+              districtFilter={districtFilter}
+              localityFilter={localityFilter}
             />
           </aside>
         </div>

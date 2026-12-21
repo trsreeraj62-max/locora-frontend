@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { AuthProvider } from './context/AuthContext'
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { AuthProvider, useAuth } from './context/AuthContext'
 import { AppDataProvider } from './context/AppDataContext'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
@@ -26,6 +26,20 @@ function ScrollToTop() {
   return null
 }
 
+function SessionExpiryRedirect() {
+  const { sessionExpired, isAuthenticated } = useAuth()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    if (sessionExpired && !isAuthenticated && pathname !== '/login') {
+      navigate('/login?expired=1', { replace: true })
+    }
+  }, [sessionExpired, isAuthenticated, pathname, navigate])
+
+  return null
+}
+
 function PublicLayout({ children }) {
   return (
     <>
@@ -42,6 +56,7 @@ export default function App() {
       <AppDataProvider>
         <BrowserRouter>
           <ScrollToTop />
+          <SessionExpiryRedirect />
           <Routes>
             {/* Separate Admin Console Layout (Dark Green Sidebar) */}
             <Route path="/admin" element={<AdminDashboardPage />} />

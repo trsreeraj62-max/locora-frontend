@@ -25,6 +25,7 @@ import { useAuth } from '../context/AuthContext'
 import { placesService } from '../services'
 import { getApiErrorMessage } from '../services/api'
 import PlaceGallery from './PlaceGallery'
+import AccessibilityInfoPanel from './AccessibilityInfoPanel'
 import ReportLocationModal from './ReportLocationModal'
 import WeeklyHoursSchedule from './WeeklyHoursSchedule'
 import './PlaceDetails.css'
@@ -290,6 +291,11 @@ export default function PlaceDetails({ place }) {
                   openStatus={place.openStatus}
                 />
               </div>
+
+              <AccessibilityInfoPanel
+                details={place.accessibilityDetails}
+                legacyText={place.accessibility}
+              />
 
               {/* Contact & Website */}
               <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 14, fontSize: '0.86rem' }}>

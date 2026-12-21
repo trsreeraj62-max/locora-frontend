@@ -4,6 +4,7 @@ import { Calendar, CheckCircle2, Clock, MapPin, PlusCircle, Sparkles, X } from '
 import { useAuth } from '../context/AuthContext'
 import { useAppData } from '../context/AppDataContext'
 import AddEventModal from './AddEventModal'
+import AccessibilityInfoPanel from './AccessibilityInfoPanel'
 import EventCard from './EventCard'
 import './Events.css'
 
@@ -128,6 +129,7 @@ export default function EventSection({ events }) {
                 </span>
               ))}
             </div>
+            <AccessibilityInfoPanel details={selectedEvent.accessibilityDetails} />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
               <button
                 type="button"

@@ -6,7 +6,7 @@ import ExploreMap from '../../components/ExploreMap'
 import PlaceDetails from '../../components/PlaceDetails'
 import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
-import { KERALA_DISTRICTS, detectCurrentLocation, haversineKm } from '../../services/locationService'
+import { KERALA_DISTRICTS, haversineKm } from '../../services/locationService'
 
 export default function ExplorePage() {
   const { isAuthenticated, isContributor } = useAuth()
@@ -17,11 +17,8 @@ export default function ExplorePage() {
     setSelectedPlaceId,
     selectedDistrict,
     selectedLocality,
-    gpsLocation,
     setSelectedDistrict,
     setSelectedLocality,
-    setGpsLocation,
-    notify,
   } = useAppData()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -35,16 +32,12 @@ export default function ExplorePage() {
 
   const [query, setQuery] = useState(urlQuery)
   const [activeCategory, setActiveCategory] = useState('all')
-  const [locating, setLocating] = useState(false)
 
   const effectiveDistrict = urlDistrict || selectedDistrict || ''
   const effectiveLocality = urlLocality || (urlDistrict ? '' : selectedLocality) || ''
   const effectiveQuery = query || urlQuery
 
   const activeOrigin = useMemo(() => {
-    if (gpsLocation?.latitude != null && gpsLocation?.longitude != null) {
-      return [gpsLocation.latitude, gpsLocation.longitude]
-    }
     if (effectiveDistrict) {
       const match = KERALA_DISTRICTS.find(
         (d) => d.name.toLowerCase() === effectiveDistrict.toLowerCase(),
@@ -52,7 +45,7 @@ export default function ExplorePage() {
       if (match) return [match.lat, match.lng]
     }
     return null
-  }, [gpsLocation, effectiveDistrict])
+  }, [effectiveDistrict])
 
   const placesWithDistances = useMemo(() => {
     if (!activeOrigin) return places
@@ -94,26 +87,6 @@ export default function ExplorePage() {
     if (nextLocality) next.set('locality', nextLocality)
     else next.delete('locality')
     setSearchParams(next)
-  }
-
-  const handleUseLocation = async () => {
-    if (locating) return
-    setLocating(true)
-    try {
-      const detected = await detectCurrentLocation()
-      setGpsLocation(detected)
-      if (detected.district) {
-        const matched = KERALA_DISTRICTS.find(
-          (d) => d.name.toLowerCase() === detected.district.toLowerCase(),
-        )
-        if (matched) handleDistrictChange(matched.name)
-      }
-      notify(`GPS detected: ${detected.label}`, 'success')
-    } catch (err) {
-      notify(err?.message || 'Unable to detect current location.', 'error')
-    } finally {
-      setLocating(false)
-    }
   }
 
   const clearCategorySlug = () => {
@@ -173,10 +146,6 @@ export default function ExplorePage() {
           locality={effectiveLocality}
           onDistrictChange={handleDistrictChange}
           onLocalityChange={handleLocalityChange}
-          onUseLocation={handleUseLocation}
-          locating={locating}
-          gpsLocation={gpsLocation}
-          showGpsButton
           label="Explore District"
           compact
         />
@@ -253,13 +222,12 @@ export default function ExplorePage() {
 
       <ExploreMap
         places={placesWithDistances}
+        events={events}
         activeCategory={activeCategory}
         onCategoryChange={setActiveCategory}
         searchQuery={effectiveQuery}
         selectedPlaceId={selectedPlaceId}
         onSelectPlace={setSelectedPlaceId}
-        userCoords={gpsLocation ? [gpsLocation.latitude, gpsLocation.longitude] : null}
-        userLocationLabel={gpsLocation?.label || null}
         focusedEvent={focusedEvent}
         districtFilter={effectiveDistrict}
         localityFilter={effectiveLocality}

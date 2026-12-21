@@ -1,22 +1,34 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, Leaf } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { AlertTriangle, Eye, EyeOff, Leaf } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
-import { getApiErrorMessage } from '../../services/api'
+import { getApiErrorMessage, SESSION_EXPIRED_MESSAGE } from '../../services/api'
 import { IMAGE_PATHS } from '../../data/mockData'
 import '../../styles/Dashboard.css'
 
 export default function LoginPage() {
-  const { login } = useAuth()
+  const { login, sessionExpired, clearSessionExpired } = useAuth()
   const { notify } = useAppData()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [loading, setLoading] = useState(false)
+
+  const showExpiredBanner =
+    sessionExpired ||
+    searchParams.get('expired') === '1' ||
+    (() => {
+      try {
+        return sessionStorage.getItem('locora_session_expired') === '1'
+      } catch {
+        return false
+      }
+    })()
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -25,6 +37,7 @@ export default function LoginPage() {
     try {
       const res = await login({ email, password })
       if (res.ok && res.user) {
+        clearSessionExpired?.()
         notify(`Welcome back, ${res.user.name}!`, 'success')
         // Always redirect to LOCORA home page after login
         navigate('/')
@@ -64,6 +77,27 @@ export default function LoginPage() {
           <p className="text-muted" style={{ fontSize: '0.88rem' }}>
             Enter your LOCORA account credentials to continue.
           </p>
+
+          {showExpiredBanner && (
+            <div
+              role="alert"
+              style={{
+                background: '#FEF3C7',
+                border: '1px solid #F59E0B',
+                color: '#92400E',
+                padding: '10px 12px',
+                borderRadius: 10,
+                fontSize: '0.86rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontWeight: 600,
+              }}
+            >
+              <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+              <span>{SESSION_EXPIRED_MESSAGE}</span>
+            </div>
+          )}
 
           <div className="form-group">
             <label className="form-label" htmlFor="login-email">Email Address</label>

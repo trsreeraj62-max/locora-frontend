@@ -63,7 +63,6 @@ export default function KeralaDiscoverySection({
   places,
   district = '',
   locality = '',
-  gpsLocation = null,
   onSelectPlace,
 }) {
   const navigate = useNavigate()
@@ -83,14 +82,14 @@ export default function KeralaDiscoverySection({
     })
   }, [places, district, locality])
 
-  // Nearby sorted list when GPS or selected district center computed distances
+  // Nearby sorted list when a district center computed distances
   const nearbyPlaces = useMemo(() => {
-    if (!gpsLocation && !district) return []
+    if (!district) return []
     return scopedPlaces
       .filter((p) => p.distanceKm !== null && Number.isFinite(p.distanceKm))
       .sort((a, b) => a.distanceKm - b.distanceKm)
       .slice(0, 6)
-  }, [scopedPlaces, gpsLocation, district])
+  }, [scopedPlaces, district])
 
   const groupedSections = useMemo(() => {
     return DISCOVERY_GROUPS.map((group) => {
@@ -168,7 +167,7 @@ export default function KeralaDiscoverySection({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10, flexWrap: 'wrap' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.18rem' }}>
-                  {gpsLocation?.source === 'gps' ? 'Nearby Your GPS Location' : `Around ${district}`}
+                  {`Around ${district}`}
                 </h3>
                 <small className="text-muted">Sorted by actual Haversine distance from your origin.</small>
               </div>

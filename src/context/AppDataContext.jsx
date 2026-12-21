@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { MOCK_EVENTS, MOCK_PLACES } from '../data/mockData'
 import { eventsService, placesService } from '../services'
 import { useAuth } from './AuthContext'
 import { normalizeEvent, normalizePlace } from '../utils/normalizeApi'
@@ -8,10 +7,10 @@ const AppDataContext = createContext(null)
 
 export function AppDataProvider({ children }) {
   const { user, isAuthenticated } = useAuth()
-  const [places, setPlaces] = useState(MOCK_PLACES)
-  const [events, setEvents] = useState(MOCK_EVENTS)
+  const [places, setPlaces] = useState([])
+  const [events, setEvents] = useState([])
   const [apiConnected, setApiConnected] = useState(false)
-  const [loadingPlaces, setLoadingPlaces] = useState(false)
+  const [loadingPlaces, setLoadingPlaces] = useState(true)
 
   // Saved places start EMPTY — never pre-populate [1, 2, 4] for new accounts.
   const [savedPlaceIds, setSavedPlaceIds] = useState([])
@@ -35,7 +34,7 @@ export function AppDataProvider({ children }) {
     }
   })
 
-  // Global Kerala-wide geographic selection (distinct from GPS detection)
+  // Global Kerala-wide manual geographic selection
   const [selectedDistrict, setSelectedDistrictState] = useState(() => {
     try {
       return localStorage.getItem('locora_manual_district') || ''
@@ -50,7 +49,6 @@ export function AppDataProvider({ children }) {
       return ''
     }
   })
-  const [gpsLocation, setGpsLocation] = useState(null)
 
   const setSelectedDistrict = useCallback((dist) => {
     const clean = dist || ''
@@ -90,7 +88,7 @@ export function AppDataProvider({ children }) {
     try {
       const res = await placesService.getAll({ per_page: 500 })
       const rawList = Array.isArray(res) ? res : res?.data
-      if (Array.isArray(rawList) && rawList.length > 0) {
+      if (Array.isArray(rawList)) {
         const normalized = rawList.map((item, idx) => normalizePlace(item, idx)).filter(Boolean)
         setPlaces(normalized)
         setApiConnected(true)
@@ -100,7 +98,19 @@ export function AppDataProvider({ children }) {
     }
   }, [])
 
-  // Attempt live Laravel API sync once; fall back gracefully to mock data
+  const refreshEvents = useCallback(async () => {
+    try {
+      const evRes = await eventsService.getAll()
+      const rawEvList = Array.isArray(evRes) ? evRes : evRes?.data
+      if (Array.isArray(rawEvList)) {
+        setEvents(rawEvList.map((item, idx) => normalizeEvent(item, idx)).filter(Boolean))
+      }
+    } catch {
+      // Leave current list untouched on temporary network failure
+    }
+  }, [])
+
+  // Load real database records strictly from Laravel API (never fabricate mock records).
   useEffect(() => {
     let active = true
     async function syncFromApi() {
@@ -108,14 +118,22 @@ export function AppDataProvider({ children }) {
       try {
         const res = await placesService.getAll({ per_page: 500 })
         const rawList = Array.isArray(res) ? res : res?.data
-        if (active && Array.isArray(rawList) && rawList.length > 0) {
+        if (active && Array.isArray(rawList)) {
           const normalized = rawList.map((item, idx) => normalizePlace(item, idx)).filter(Boolean)
           setPlaces(normalized)
-          setSelectedPlaceId(normalized[0].id)
+          setSelectedPlaceId((prev) => {
+            if (prev != null && normalized.some((p) => String(p.id) === String(prev))) return prev
+            return normalized[0]?.id ?? null
+          })
+          // Prune stale trip IDs that no longer exist in the database
+          setTripPlaceIds((prev) => {
+            if (!Array.isArray(prev) || prev.length === 0) return prev
+            const validSet = new Set(normalized.map((p) => String(p.id)))
+            return prev.filter((id) => validSet.has(String(id)))
+          })
           setApiConnected(true)
         }
       } catch {
-        // Keep clean mock data when Laravel backend isn't running
         if (active) setApiConnected(false)
       } finally {
         if (active) setLoadingPlaces(false)
@@ -124,11 +142,11 @@ export function AppDataProvider({ children }) {
       try {
         const evRes = await eventsService.getAll()
         const rawEvList = Array.isArray(evRes) ? evRes : evRes?.data
-        if (active && Array.isArray(rawEvList) && rawEvList.length > 0) {
+        if (active && Array.isArray(rawEvList)) {
           setEvents(rawEvList.map((item, idx) => normalizeEvent(item, idx)).filter(Boolean))
         }
       } catch {
-        // Keep mock events
+        // Keep empty array on error rather than showing fake events
       }
     }
     syncFromApi()
@@ -269,9 +287,10 @@ export function AppDataProvider({ children }) {
   const toggleTripPlace = useCallback(
     (id) => {
       setTripPlaceIds((prev) => {
-        if (prev.includes(id)) {
+        const exists = prev.some((item) => String(item) === String(id))
+        if (exists) {
           notify('Removed destination from Trip Planner', 'info')
-          return prev.filter((item) => item !== id)
+          return prev.filter((item) => String(item) !== String(id))
         }
         notify('Added destination to Trip Planner!', 'success')
         return [...prev, id]
@@ -384,10 +403,8 @@ export function AppDataProvider({ children }) {
         guestTrips,
         selectedDistrict,
         selectedLocality,
-        gpsLocation,
         setSelectedDistrict,
         setSelectedLocality,
-        setGpsLocation,
         notifications,
         toasts,
         selectedPlaceId,
@@ -402,6 +419,7 @@ export function AppDataProvider({ children }) {
         loadGuestTrip,
         addSubmittedPlace,
         refreshPlaces,
+        refreshEvents,
         verifyPlaceById,
         addReviewToPlace,
         markAllNotificationsRead,

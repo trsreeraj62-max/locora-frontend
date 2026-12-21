@@ -9,7 +9,6 @@ import {
   Clock,
   Download,
   FolderOpen,
-  LocateFixed,
   MapPin,
   Navigation2,
   Plus,
@@ -20,7 +19,8 @@ import {
   X,
 } from 'lucide-react'
 import { locationApi } from '../services'
-import { KERALA_DISTRICTS, detectCurrentLocation, haversineKm } from '../services/locationService'
+import { KERALA_DISTRICTS, haversineKm } from '../services/locationService'
+import { isValidCoordinatePair } from '../utils/normalizeApi'
 import { useAppData } from '../context/AppDataContext'
 import './TripPlannerCard.css'
 
@@ -30,6 +30,21 @@ const KERALA_ORIGINS = KERALA_DISTRICTS.map((d) => ({
   lat: d.lat,
   lng: d.lng,
 }))
+
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function isValidTripCoord(lat, lng) {
+  if (!isValidCoordinatePair(lat, lng)) return false
+  const nLat = Number(lat)
+  const nLng = Number(lng)
+  return nLat >= 8.0 && nLat <= 13.0 && nLng >= 74.0 && nLng <= 78.0
+}
 
 function formatDuration(mins) {
   if (!Number.isFinite(mins)) return '—'
@@ -53,10 +68,10 @@ export default function TripPlannerCard() {
     notify,
   } = useAppData()
 
-  // Starting location (actual GPS OR explicit manual start across any of 14 Kerala districts)
-  const [startPoint, setStartPoint] = useState(null) // { label, lat, lng, source: 'gps' | 'manual' }
-  const [locatingStart, setLocatingStart] = useState(false)
-  const [routeData, setRouteData] = useState(null)
+  // Starting location (explicit manual start across any of 14 Kerala districts)
+  const [startPoint, setStartPoint] = useState(null) // { label, lat, lng, source: 'manual' }
+  // Store route response together with the exact routeKey it was computed for (prevents stale polylines!)
+  const [routeState, setRouteState] = useState({ key: '', data: null })
   const [routeError, setRouteError] = useState('')
   const [calculatingRoute, setCalculatingRoute] = useState(false)
 
@@ -78,62 +93,107 @@ export default function TripPlannerCard() {
   const mapBoxRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
+  const markerMapRef = useRef(new Map())
 
-  const tripPlaces = useMemo(
-    () => tripPlaceIds.map((id) => places.find((p) => p.id === id)).filter(Boolean),
-    [places, tripPlaceIds],
-  )
+  // Index all valid DB places strictly by stable stringified database ID (never by name or array index)
+  const placesById = useMemo(() => {
+    const map = new Map()
+    for (const p of places) {
+      if (p && p.id != null) {
+        map.set(String(p.id), p)
+      }
+    }
+    return map
+  }, [places])
+
+  // Deduplicate ordered trip stops and strictly resolve from DB ID -> exact record
+  const tripPlaces = useMemo(() => {
+    const seen = new Set()
+    const resolved = []
+    for (const rawId of tripPlaceIds) {
+      const idKey = String(rawId)
+      if (seen.has(idKey)) continue
+      seen.add(idKey)
+      const record = placesById.get(idKey)
+      if (record) {
+        resolved.push(record)
+      }
+    }
+    return resolved
+  }, [placesById, tripPlaceIds])
+
+  const selectedIdSet = useMemo(() => new Set(tripPlaces.map((p) => String(p.id))), [tripPlaces])
 
   const availableToAdd = useMemo(() => {
     const q = addSearch.trim().toLowerCase().replace('payyannur', 'payyanur')
     return places
-      .filter((p) => !tripPlaceIds.includes(p.id) && p.coordinates)
+      .filter((p) => !selectedIdSet.has(String(p.id)) && isValidTripCoord(p.latitude, p.longitude))
       .filter((p) => {
-        if (addDistrict && (p.district || '').toLowerCase() !== addDistrict.toLowerCase()) return false
+        if (addDistrict && (p.district || '').trim().toLowerCase() !== addDistrict.trim().toLowerCase()) {
+          return false
+        }
         if (q) {
           const hay = `${p.name} ${p.district || ''} ${p.locality || ''} ${p.subcategory || ''}`.toLowerCase()
           if (!hay.includes(q)) return false
         }
         return true
       })
-      .slice(0, 40)
-  }, [places, tripPlaceIds, addDistrict, addSearch])
+      .slice(0, 50)
+  }, [places, selectedIdSet, addDistrict, addSearch])
 
   const waypoints = useMemo(() => {
     const list = []
-    if (startPoint) {
+    if (startPoint && isValidTripCoord(startPoint.lat, startPoint.lng)) {
       list.push({
+        key: 'start',
+        id: 'start',
         label: startPoint.label,
-        lat: startPoint.lat,
-        lng: startPoint.lng,
+        district: '',
+        locality: '',
+        lat: Number(startPoint.lat),
+        lng: Number(startPoint.lng),
         isStart: true,
       })
     }
-    tripPlaces.forEach((p) => {
-      if (p.coordinates) {
-        list.push({
-          label: p.name,
-          lat: p.coordinates[0],
-          lng: p.coordinates[1],
-          isStart: false,
-        })
-      }
+    tripPlaces.forEach((p, idx) => {
+      if (!isValidTripCoord(p.latitude, p.longitude)) return
+      list.push({
+        key: `place:${p.id}`,
+        id: p.id,
+        stopNumber: idx + 1,
+        label: p.name,
+        district: p.district || '',
+        locality: p.locality || '',
+        lat: Number(p.latitude),
+        lng: Number(p.longitude),
+        isStart: false,
+      })
     })
     return list
   }, [startPoint, tripPlaces])
 
+  // Unique deterministic key for the current ordered waypoints + coordinates
+  const routeKey = useMemo(
+    () =>
+      waypoints
+        .map((w) => `${w.key}@${w.lat.toFixed(6)},${w.lng.toFixed(6)}`)
+        .join('|'),
+    [waypoints],
+  )
+
+  // Only trust routeData when it matches the exact current ordered waypoints & coordinates!
+  const activeRouteData = routeState.key === routeKey ? routeState.data : null
+
   const straightSegments = useMemo(() => {
     const segs = []
     for (let i = 0; i < waypoints.length - 1; i += 1) {
-      const km = haversineKm(
-        waypoints[i].lat,
-        waypoints[i].lng,
-        waypoints[i + 1].lat,
-        waypoints[i + 1].lng,
-      )
+      const from = waypoints[i]
+      const to = waypoints[i + 1]
+      const km = haversineKm(from.lat, from.lng, to.lat, to.lng)
       segs.push({
-        from: waypoints[i].label,
-        to: waypoints[i + 1].label,
+        key: `${from.key}->${to.key}`,
+        from: from.label,
+        to: to.label,
         distance_km: km ?? 0,
       })
     }
@@ -149,11 +209,15 @@ export default function TripPlannerCard() {
   useEffect(() => {
     const controller = new AbortController()
     let active = true
+    const currentKey = routeKey
+    const currentPoints = waypoints.map((w) => ({ lat: w.lat, lng: w.lng }))
+
     const id = setTimeout(async () => {
-      if (waypoints.length < 2) {
+      if (currentPoints.length < 2) {
         if (active) {
-          setRouteData(null)
+          setRouteState({ key: currentKey, data: null })
           setRouteError('')
+          setCalculatingRoute(false)
         }
         return
       }
@@ -161,49 +225,30 @@ export default function TripPlannerCard() {
       setRouteError('')
       try {
         const res = await locationApi.tripRoute(
-          waypoints.map((w) => ({ lat: w.lat, lng: w.lng })),
+          currentPoints,
           controller.signal,
           { steps: false },
         )
         if (active && res?.data) {
-          setRouteData(res.data)
+          setRouteState({ key: currentKey, data: res.data })
         }
       } catch (err) {
         if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return
         if (active) {
-          setRouteData(null)
+          setRouteState({ key: currentKey, data: null })
           setRouteError('Road routing is temporarily unavailable — showing straight-line approximation below.')
         }
       } finally {
         if (active) setCalculatingRoute(false)
       }
-    }, 150)
+    }, 120)
 
     return () => {
       active = false
       clearTimeout(id)
       controller.abort()
     }
-  }, [waypoints])
-
-  const handleUseGpsStart = async () => {
-    if (locatingStart) return
-    setLocatingStart(true)
-    try {
-      const detected = await detectCurrentLocation()
-      setStartPoint({
-        label: `My Location (${detected.label})`,
-        lat: detected.latitude,
-        lng: detected.longitude,
-        source: 'gps',
-      })
-      notify(`Starting point set to your GPS location: ${detected.label}`, 'success')
-    } catch (err) {
-      notify(err?.message || 'Unable to detect starting location. Please pick one manually.', 'error')
-    } finally {
-      setLocatingStart(false)
-    }
-  }
+  }, [routeKey, waypoints])
 
   const syncCarouselArrows = () => {
     const el = carouselRef.current
@@ -247,77 +292,104 @@ export default function TripPlannerCard() {
     }
   }, [])
 
-  // Render markers and planned route line
+  // Synchronize markers & route polyline strictly with current validated waypoints
   useEffect(() => {
     const map = mapRef.current
     const layer = layerRef.current
     if (!map || !layer) return
+
+    // Always remove every previous marker and polyline before re-rendering
     layer.clearLayers()
+    markerMapRef.current.clear()
 
     const pts = []
-    if (startPoint) {
-      const sp = [startPoint.lat, startPoint.lng]
-      pts.push(sp)
-      const startIcon = L.divIcon({
-        className: 'custom-locora-marker',
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
-        html: `<div class="trip-num-pin" style="background:#0F172A;">S</div>`,
-      })
-      L.marker(sp, { icon: startIcon })
-        .bindPopup(`<strong>Start:</strong> ${startPoint.label}`)
-        .addTo(layer)
-    }
 
-    tripPlaces.forEach((p, idx) => {
-      if (!p.coordinates) return
-      pts.push(p.coordinates)
-      const icon = L.divIcon({
-        className: 'custom-locora-marker',
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
-        html: `<div class="trip-num-pin">${idx + 1}</div>`,
-      })
-      L.marker(p.coordinates, { icon })
-        .bindPopup(
-          `<div style="padding:6px 10px"><strong>${idx + 1}. ${p.name}</strong><br/><small>${[p.locality, p.district].filter(Boolean).join(', ')}</small></div>`,
-        )
-        .addTo(layer)
+    waypoints.forEach((wp) => {
+      const coord = [wp.lat, wp.lng]
+      pts.push(coord)
+
+      if (wp.isStart) {
+        const startIcon = L.divIcon({
+          className: 'custom-locora-marker',
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          html: `<div class="trip-num-pin" style="background:#0F172A;">S</div>`,
+        })
+        const marker = L.marker(coord, { icon: startIcon })
+          .bindPopup(`<strong>Start:</strong> ${escapeHtml(wp.label)}<br/><small>${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)}</small>`)
+          .addTo(layer)
+        markerMapRef.current.set('start', marker)
+      } else {
+        const icon = L.divIcon({
+          className: 'custom-locora-marker',
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          html: `<div class="trip-num-pin">${wp.stopNumber}</div>`,
+        })
+        const metaLine = [wp.locality, wp.district].filter(Boolean).join(', ')
+        const marker = L.marker(coord, { icon })
+          .bindPopup(
+            `<div style="padding:6px 10px;min-width:170px">
+              <strong>${wp.stopNumber}. ${escapeHtml(wp.label)}</strong>
+              <div style="font-size:12px;color:#475569;margin-top:2px;">${escapeHtml(metaLine || 'Kerala')}</div>
+              <div style="font-size:10px;color:#64748B;margin-top:3px;">ID #${escapeHtml(wp.id)} · ${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)}</div>
+            </div>`,
+          )
+          .addTo(layer)
+        markerMapRef.current.set(`place:${wp.id}`, marker)
+      }
     })
 
-    if (routeData?.geometry?.length > 1) {
-      L.polyline(routeData.geometry, { color: '#075B36', weight: 4 }).addTo(layer)
+    // Only draw road geometry when it belongs to the exact current routeKey!
+    if (activeRouteData?.geometry?.length > 1) {
+      L.polyline(activeRouteData.geometry, { color: '#075B36', weight: 4 }).addTo(layer)
     } else if (pts.length > 1) {
       L.polyline(pts, { color: '#D97706', weight: 3, dashArray: '8, 8' }).addTo(layer)
     }
 
     if (pts.length > 1) {
-      map.fitBounds(pts, { padding: [38, 38], maxZoom: 12 })
+      map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 })
     } else if (pts.length === 1) {
-      map.setView(pts[0], 11)
+      map.setView(pts[0], 12)
+    } else {
+      map.setView([10.45, 76.25], 7)
     }
-  }, [startPoint, tripPlaces, routeData])
+  }, [waypoints, activeRouteData])
+
+  const focusStopOnMap = (place) => {
+    const map = mapRef.current
+    const marker = markerMapRef.current.get(`place:${place.id}`)
+    if (map && isValidTripCoord(place.latitude, place.longitude)) {
+      map.setView([Number(place.latitude), Number(place.longitude)], 14)
+      marker?.openPopup()
+    }
+  }
 
   const handleSaveGuestTrip = () => {
-    if (tripPlaceIds.length === 0) {
+    if (tripPlaces.length === 0) {
       notify('Add at least one destination before saving a trip.', 'info')
       return
     }
     saveGuestTrip({
       title: tripTitle,
       startPoint,
-      placeIds: tripPlaceIds,
+      placeIds: tripPlaces.map((p) => p.id),
     })
     setTripTitle('')
   }
 
   const handleReopenTrip = (trip) => {
     loadGuestTrip(trip)
-    if (trip.startPoint) setStartPoint(trip.startPoint)
+    if (trip.startPoint && isValidTripCoord(trip.startPoint.lat, trip.startPoint.lng)) {
+      setStartPoint(trip.startPoint)
+    } else {
+      setStartPoint(null)
+    }
   }
 
-  const displaySegments = routeData?.segments
-    ? routeData.segments.map((seg, i) => ({
+  const displaySegments = activeRouteData?.segments && activeRouteData.segments.length === waypoints.length - 1
+    ? activeRouteData.segments.map((seg, i) => ({
+        key: `${waypoints[i]?.key}->${waypoints[i + 1]?.key}`,
         from: waypoints[i]?.label || `Stop ${i}`,
         to: waypoints[i + 1]?.label || `Stop ${i + 1}`,
         distance_km: seg.distance_km,
@@ -355,9 +427,6 @@ export default function TripPlannerCard() {
       {/* Starting Location Controls across all 14 Kerala districts */}
       <div className="no-print" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: 12, background: '#F8FAFC', borderRadius: 12 }}>
         <strong style={{ fontSize: '0.84rem', color: '#0F172A' }}>Starting Location:</strong>
-        <button type="button" className="btn btn-primary btn-sm" onClick={handleUseGpsStart} disabled={locatingStart}>
-          <LocateFixed size={14} /> {locatingStart ? 'Detecting...' : 'Use My Location'}
-        </button>
         <select
           className="form-select"
           style={{ width: 'auto', minWidth: 210, padding: '5px 10px' }}
@@ -374,7 +443,7 @@ export default function TripPlannerCard() {
         </select>
         {startPoint && (
           <span className="badge badge-green">
-            {startPoint.source === 'gps' ? 'GPS' : 'Manual'}: {startPoint.label}
+            Manual: {startPoint.label}
             <button
               type="button"
               onClick={() => setStartPoint(null)}
@@ -394,14 +463,14 @@ export default function TripPlannerCard() {
           <strong>{tripPlaces.length} Stops{startPoint ? ' (+ Start)' : ''}</strong>
         </div>
         <div className="metric-box">
-          <small>{routeData ? 'Total Road Distance' : 'Straight-Line Approximation'}</small>
+          <small>{activeRouteData ? 'Total Road Distance' : 'Straight-Line Approximation'}</small>
           <strong>
             {calculatingRoute
               ? 'Calculating...'
               : waypoints.length < 2
                 ? '0 km'
-                : routeData
-                  ? `${routeData.total_distance_km} km`
+                : activeRouteData
+                  ? `${activeRouteData.total_distance_km} km`
                   : `~${straightTotalKm} km`}
           </strong>
         </div>
@@ -411,8 +480,8 @@ export default function TripPlannerCard() {
             <Clock size={14} />{' '}
             {calculatingRoute
               ? 'Calculating...'
-              : routeData
-                ? formatDuration(routeData.total_duration_minutes)
+              : activeRouteData
+                ? formatDuration(activeRouteData.total_duration_minutes)
                 : 'Unavailable'}
           </strong>
         </div>
@@ -450,7 +519,12 @@ export default function TripPlannerCard() {
           ) : (
             <div className="trip-stops-list">
               {tripPlaces.map((place, index) => (
-                <div key={place.id} className="trip-stop-item">
+                <div
+                  key={`stop-${place.id}`}
+                  className="trip-stop-item"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => focusStopOnMap(place)}
+                >
                   <span className="stop-order">{index + 1}</span>
                   {place.images?.[0] || place.previewImage ? (
                     <img src={place.images?.[0] || place.previewImage} alt={place.name} />
@@ -461,9 +535,14 @@ export default function TripPlannerCard() {
                   )}
                   <div className="stop-info">
                     <strong>{place.name}</strong>
-                    <span>{[place.locality, place.district].filter(Boolean).join(', ')}</span>
+                    <span>
+                      {[place.locality, place.district].filter(Boolean).join(', ')}
+                      {isValidTripCoord(place.latitude, place.longitude)
+                        ? ` · #${place.id}`
+                        : ' · Invalid coordinates'}
+                    </span>
                   </div>
-                  <div className="stop-controls no-print">
+                  <div className="stop-controls no-print" onClick={(e) => e.stopPropagation()}>
                     <button type="button" onClick={() => reorderTripStop(index, -1)} disabled={index === 0} aria-label="Move up">
                       <ArrowUp size={14} />
                     </button>
@@ -483,11 +562,11 @@ export default function TripPlannerCard() {
           {displaySegments.length > 0 && (
             <div style={{ marginTop: 14, padding: 12, border: '1px solid #E2E8F0', borderRadius: 12, background: '#F8FAFC' }}>
               <strong style={{ fontSize: '0.84rem', display: 'block', marginBottom: 6 }}>
-                Route Segments ({routeData ? 'Road distance' : 'Straight-line approx.'})
+                Route Segments ({activeRouteData ? 'Road distance' : 'Straight-line approx.'})
               </strong>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.8rem', color: '#334155' }}>
-                {displaySegments.map((seg, i) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                {displaySegments.map((seg) => (
+                  <div key={seg.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                     <span>{seg.from} → {seg.to}</span>
                     <strong style={{ whiteSpace: 'nowrap' }}>
                       {seg.isRoad ? `${seg.distance_km} km` : `~${seg.distance_km} km`}
@@ -567,13 +646,15 @@ export default function TripPlannerCard() {
               >
                 {availableToAdd.map((p) => (
                   <button
-                    key={p.id}
+                    key={`add-${p.id}`}
                     type="button"
                     className="btn btn-outline btn-sm"
                     onClick={() => toggleTripPlace(p.id)}
                     style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                    title={`${p.name} — ${[p.locality, p.district].filter(Boolean).join(', ')} (ID #${p.id})`}
                   >
                     <Plus size={13} /> {p.name}
+                    {p.locality ? ` · ${p.locality}` : ''}
                     {p.district ? ` (${p.district})` : ''}
                   </button>
                 ))}

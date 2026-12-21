@@ -6,22 +6,86 @@ import { IMAGE_PATHS } from '../data/mockData'
  * addresses, contact numbers, or descriptions. Missing fields stay null/empty.
  */
 
-function mapCategoryBucket(rawCategory, listingType) {
-  const slug = typeof rawCategory === 'object' ? rawCategory?.slug || '' : String(rawCategory || '')
-  const name = typeof rawCategory === 'object' ? rawCategory?.name || '' : String(rawCategory || '')
+const NEGATED_WHEELCHAIR_RE = /\b(no|not|without|non[- ]?|unavailable|none)\b[\w\s]{0,20}\bwheelchair\b|\bwheelchair\b[\w\s]{0,20}\b(not available|unavailable|no|none|inaccessible)\b/i
+const NEGATED_FREE_PARKING_RE = /\b(no|not|without)\b[\w\s]{0,16}\bfree\s+parking\b|\bpaid\s+parking\s+only\b|\bparking\s+fee\b/i
+const POSITIVE_FREE_PARKING_RE = /\bfree\s+(car|bike|two[- ]?wheeler|vehicle|public|private|on[- ]?site)?\s*parking\b|\bparking\s*[:\-–]?\s*free\b/i
+const RECREATIONAL_PARK_SLUGS = new Set(['parks', 'national-parks', 'theme-parks', 'water-parks', 'gardens', 'playgrounds'])
+
+export function isValidCoordinatePair(lat, lng) {
+  const nLat = Number(lat)
+  const nLng = Number(lng)
+  return (
+    lat !== null &&
+    lat !== undefined &&
+    lat !== '' &&
+    lng !== null &&
+    lng !== undefined &&
+    lng !== '' &&
+    Number.isFinite(nLat) &&
+    Number.isFinite(nLng) &&
+    !(nLat === 0 && nLng === 0) &&
+    Math.abs(nLat) <= 90 &&
+    Math.abs(nLng) <= 180
+  )
+}
+
+export function isVehicleParkingCategory(rawCategory, placeName = '') {
+  const slug = (typeof rawCategory === 'object' ? rawCategory?.slug || '' : String(rawCategory || '')).toLowerCase().trim()
+  const name = (typeof rawCategory === 'object' ? rawCategory?.name || '' : String(rawCategory || '')).toLowerCase().trim()
+
+  if (RECREATIONAL_PARK_SLUGS.has(slug)) return false
+  if (slug === 'parking-facilities' || slug === 'parking' || slug.includes('parking')) return true
+  if (/\bparking\b/.test(name) && !/\b(park view|children'?s park|gandhi park|green park|national park|theme park|water park|playground|garden)\b/i.test(name)) {
+    return true
+  }
+  const pName = String(placeName || '').toLowerCase()
+  if (/\b(car|bike|two[- ]?wheeler|vehicle|paid|free|public|designated|multi[- ]?level)\s+parking\b|\bparking\s+(lot|hub|bay|area|garage|deck|stand|facility|zone)\b/i.test(pName) && !slug.startsWith('food') && slug !== 'parks' && slug !== 'restaurants' && slug !== 'cafes') {
+    return true
+  }
+  return false
+}
+
+export function hasVerifiedFreeParking(facilities = [], parkingInfo = '') {
+  const items = Array.isArray(facilities) ? facilities.map((f) => String(f || '').trim()).filter(Boolean) : []
+  const info = String(parkingInfo || '').trim()
+
+  const facilityMatch = items.some(
+    (f) => POSITIVE_FREE_PARKING_RE.test(f) && !NEGATED_FREE_PARKING_RE.test(f),
+  )
+  const infoMatch = Boolean(info) && POSITIVE_FREE_PARKING_RE.test(info) && !NEGATED_FREE_PARKING_RE.test(info)
+
+  return facilityMatch || infoMatch
+}
+
+export function hasVerifiedWheelchairAccess(facilities = [], accessibility = '') {
+  const items = Array.isArray(facilities) ? facilities.map((f) => String(f || '').trim()).filter(Boolean) : []
+  const acc = String(accessibility || '').trim()
+
+  const facilityMatch = items.some(
+    (f) => /\bwheelchair\b/i.test(f) && !NEGATED_WHEELCHAIR_RE.test(f),
+  )
+  const accMatch = Boolean(acc) && /\bwheelchair\b/i.test(acc) && !NEGATED_WHEELCHAIR_RE.test(acc)
+
+  return facilityMatch || accMatch
+}
+
+function mapCategoryBucket(rawCategory, listingType, placeName = '') {
+  const slug = (typeof rawCategory === 'object' ? rawCategory?.slug || '' : String(rawCategory || '')).toLowerCase().trim()
+  const name = (typeof rawCategory === 'object' ? rawCategory?.name || '' : String(rawCategory || '')).toLowerCase().trim()
   const hay = `${slug} ${name} ${listingType || ''}`.toLowerCase()
 
-  if (hay.includes('food') || hay.includes('cafe') || hay.includes('restaurant') || hay.includes('eater')) {
+  if (isVehicleParkingCategory(rawCategory, placeName)) return 'parking'
+  if (RECREATIONAL_PARK_SLUGS.has(slug)) return 'tourist'
+  if (hay.includes('food') || hay.includes('cafe') || hay.includes('restaurant') || hay.includes('bakery') || hay.includes('bakeries') || hay.includes('eater')) {
     return 'food'
   }
-  if (hay.includes('park')) return 'parking'
-  if (hay.includes('hostel') || hay.includes('hotel') || hay.includes('stay') || hay.includes('homestay')) {
+  if (hay.includes('hostel') || hay.includes('hotel') || hay.includes('resort') || hay.includes('lodge') || hay.includes('stay') || hay.includes('homestay')) {
     return 'hostels'
   }
   if (hay.includes('gaming') || hay.includes('esport') || hay.includes('arcade')) {
     return 'gaming'
   }
-  if (hay.includes('event') || hay.includes('festival') || hay.includes('culture')) {
+  if (hay.includes('event') || hay.includes('festival')) {
     return 'events'
   }
   return 'tourist'
@@ -87,15 +151,15 @@ export function formatEntryFeeLabel(entryFeeType, entryFee) {
 export function normalizePlace(raw, index = 0) {
   if (!raw || typeof raw !== 'object') return null
 
-  const bucket = mapCategoryBucket(raw.category, raw.listing_type)
+  const bucket = mapCategoryBucket(raw.category, raw.listing_type, raw.name)
   const subcategory =
     typeof raw.category === 'object'
       ? raw.category?.name || null
       : raw.subcategory || raw.category || null
 
-  const lat = raw.latitude !== null && raw.latitude !== undefined ? Number(raw.latitude) : null
-  const lng = raw.longitude !== null && raw.longitude !== undefined ? Number(raw.longitude) : null
-  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng)
+  const hasCoords = isValidCoordinatePair(raw.latitude, raw.longitude)
+  const lat = hasCoords ? Number(raw.latitude) : null
+  const lng = hasCoords ? Number(raw.longitude) : null
 
   const apiImages = Array.isArray(raw.images)
     ? raw.images
@@ -189,11 +253,23 @@ export function normalizePlace(raw, index = 0) {
     entryFeeValue: numericFee,
     entryFee: formatEntryFeeLabel(entryFeeType, numericFee),
     parkingInfo: raw.parking_info || null,
-    freeParking: facilities.some((f) => String(f).toLowerCase().includes('parking')),
+    freeParking: hasVerifiedFreeParking(facilities, raw.parking_info),
     wheelchairAccessible:
-      Boolean(raw.accessibility && String(raw.accessibility).toLowerCase().includes('wheelchair')) ||
-      facilities.some((f) => String(f).toLowerCase().includes('wheelchair')),
+      raw.accessibility_details?.level === 'yes' ||
+      hasVerifiedWheelchairAccess(facilities, raw.accessibility),
     accessibility: raw.accessibility || null,
+    accessibilityDetails: raw.accessibility_details || {
+      level: 'not_sure',
+      ramp: 'not_sure',
+      lift: 'not_sure',
+      accessible_toilet: 'not_sure',
+      accessible_parking: 'not_sure',
+      step_free_entrance: 'not_sure',
+      accessible_seating: 'not_sure',
+      notes: null,
+      verification_status: 'unverified',
+      verification_notes: null,
+    },
     bestTime: raw.best_time_to_visit || null,
     visitDuration: raw.visit_duration || null,
     facilities,
@@ -292,6 +368,18 @@ export function normalizeEvent(raw, index = 0) {
     latitude: hasValidCoords ? lat : null,
     longitude: hasValidCoords ? lng : null,
     coordinates: hasValidCoords ? [lat, lng] : null,
+    accessibilityDetails: raw.accessibility_details || {
+      level: 'not_sure',
+      ramp: 'not_sure',
+      lift: 'not_sure',
+      accessible_toilet: 'not_sure',
+      accessible_parking: 'not_sure',
+      step_free_entrance: 'not_sure',
+      accessible_seating: 'not_sure',
+      notes: null,
+      verification_status: 'unverified',
+      verification_notes: null,
+    },
     description: raw.description || '',
     image: raw.image_url || raw.image || fallbackImg,
     highlights: Array.isArray(raw.highlights) && raw.highlights.length > 0

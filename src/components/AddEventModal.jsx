@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Calendar, Image as ImageIcon, Trash2, Upload, X } from 'lucide-react'
-import { eventsService, locationApi } from '../services'
+import { categoriesService, eventsService, locationApi } from '../services'
 import { getApiErrorMessage } from '../services/api'
 import { KERALA_DISTRICTS } from '../services/locationService'
+import { useAuth } from '../context/AuthContext'
 import { useAppData } from '../context/AppDataContext'
+import AccessibilityFields from './AccessibilityFields'
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 export default function AddEventModal({ onClose, onSuccess }) {
-  const { notify } = useAppData()
+  const { isAdmin } = useAuth()
+  const { notify, refreshEvents } = useAppData()
 
   const [form, setForm] = useState({
     title: '',
+    category_id: '',
     description: '',
     district: '',
     locality: '',
@@ -23,12 +27,36 @@ export default function AddEventModal({ onClose, onSuccess }) {
     entry_fee_type: 'free',
     entry_fee: '',
     contact_phone: '',
+    accessibility_level: 'not_sure',
+    wheelchair_ramp: 'not_sure',
+    wheelchair_lift: 'not_sure',
+    accessible_toilet: 'not_sure',
+    accessible_parking: 'not_sure',
+    step_free_entrance: 'not_sure',
+    accessible_seating: 'not_sure',
+    accessibility_notes: '',
   })
+  const [eventCategories, setEventCategories] = useState([])
   const [localityOptions, setLocalityOptions] = useState([])
   const [imageFile, setImageFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+
+  useEffect(() => {
+    let active = true
+    categoriesService
+      .getAll()
+      .then((res) => {
+        if (!active) return
+        const list = Array.isArray(res?.data) ? res.data : []
+        setEventCategories(list.filter((c) => c.type === 'event'))
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -107,6 +135,15 @@ export default function AddEventModal({ onClose, onSuccess }) {
       setErrorMsg('Please select the event date.')
       return
     }
+    const todayStr = new Date().toISOString().slice(0, 10)
+    if (form.start_date < todayStr) {
+      setErrorMsg('Event date cannot be in the past.')
+      return
+    }
+    if (form.start_time && form.end_time && form.end_time <= form.start_time) {
+      setErrorMsg('End time must be after start time.')
+      return
+    }
     if (form.entry_fee_type === 'paid' && (!form.entry_fee || Number(form.entry_fee) <= 0)) {
       setErrorMsg('Enter an entry fee greater than 0 for paid events.')
       return
@@ -116,6 +153,7 @@ export default function AddEventModal({ onClose, onSuccess }) {
 
     const fd = new FormData()
     fd.append('title', form.title.trim())
+    if (form.category_id) fd.append('category_id', String(form.category_id))
     fd.append('description', form.description.trim())
     fd.append('district', form.district)
     fd.append('location_name', locationName)
@@ -124,12 +162,26 @@ export default function AddEventModal({ onClose, onSuccess }) {
     if (form.end_time) fd.append('end_time', form.end_time)
     fd.append('entry_fee', form.entry_fee_type === 'paid' ? String(Number(form.entry_fee)) : '0')
     if (form.contact_phone.trim()) fd.append('contact_phone', form.contact_phone.trim())
+    fd.append('accessibility_level', form.accessibility_level || 'not_sure')
+    fd.append('wheelchair_ramp', form.wheelchair_ramp || 'not_sure')
+    fd.append('wheelchair_lift', form.wheelchair_lift || 'not_sure')
+    fd.append('accessible_toilet', form.accessible_toilet || 'not_sure')
+    fd.append('accessible_parking', form.accessible_parking || 'not_sure')
+    fd.append('step_free_entrance', form.step_free_entrance || 'not_sure')
+    fd.append('accessible_seating', form.accessible_seating || 'not_sure')
+    if (form.accessibility_notes.trim()) fd.append('accessibility_notes', form.accessibility_notes.trim())
     if (imageFile) fd.append('image', imageFile)
 
     setSubmitting(true)
     try {
       const res = await eventsService.create(fd)
-      notify('Event submitted! Status: Pending Administrator verification.', 'success')
+      notify(
+        isAdmin
+          ? 'Event published directly and is now live on LOCORA!'
+          : 'Event submitted! Status: Pending Administrator verification.',
+        'success',
+      )
+      refreshEvents?.()
       onSuccess?.(res?.data)
       onClose?.()
     } catch (err) {
@@ -149,7 +201,7 @@ export default function AddEventModal({ onClose, onSuccess }) {
         <div className="flex-between" style={{ marginBottom: 14 }}>
           <div>
             <span className="section-kicker">
-              <Calendar size={14} /> Local Contributor Submission
+              <Calendar size={14} /> {isAdmin ? 'Administrator Direct Publish' : 'Local Contributor Submission'}
             </span>
             <h3 style={{ margin: '4px 0 0' }}>Add Event</h3>
           </div>
@@ -164,8 +216,14 @@ export default function AddEventModal({ onClose, onSuccess }) {
         </div>
 
         <p className="text-muted" style={{ fontSize: '0.84rem', marginTop: 0, marginBottom: 14 }}>
-          New events receive <strong>Pending</strong> status and are reviewed by an Administrator
-          before appearing publicly on the Events page.
+          {isAdmin ? (
+            <>As an Administrator, this event will be <strong>published immediately</strong> and visible publicly.</>
+          ) : (
+            <>
+              New events receive <strong>Pending</strong> status and are reviewed by an Administrator
+              before appearing publicly on the Events page.
+            </>
+          )}
         </p>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -179,6 +237,21 @@ export default function AddEventModal({ onClose, onSuccess }) {
               placeholder="e.g., Community Heritage Walk"
               required
             />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="ev-category">Event Category</label>
+            <select
+              id="ev-category"
+              className="form-select"
+              value={form.category_id}
+              onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+            >
+              <option value="">Select event category (optional)</option>
+              {eventCategories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
           </div>
 
           <div className="form-group">
@@ -320,6 +393,9 @@ export default function AddEventModal({ onClose, onSuccess }) {
             </div>
           </div>
 
+          {/* Wheelchair Accessibility (Expandable) */}
+          <AccessibilityFields value={form} onChange={setForm} isAdmin={isAdmin} />
+
           {/* Image upload with preview */}
           <div className="form-group">
             <label className="form-label">Event Image (JPG/PNG/WebP, max 5 MB)</label>
@@ -387,7 +463,9 @@ export default function AddEventModal({ onClose, onSuccess }) {
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Submitting...' : 'Submit Event for Review'}
+              {submitting
+                ? isAdmin ? 'Publishing...' : 'Submitting...'
+                : isAdmin ? 'Publish Event Now' : 'Submit Event for Review'}
             </button>
           </div>
         </form>

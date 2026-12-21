@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MapPinPlus } from 'lucide-react'
 import HeroSection from '../../components/HeroSection'
@@ -11,7 +11,7 @@ import AddPlaceForm from '../../components/AddPlaceForm'
 import TripPlannerCard from '../../components/TripPlannerCard'
 import { useAuth } from '../../context/AuthContext'
 import { useAppData } from '../../context/AppDataContext'
-import { KERALA_DISTRICTS, detectCurrentLocation, haversineKm } from '../../services/locationService'
+import { KERALA_DISTRICTS, haversineKm } from '../../services/locationService'
 
 export default function HomePage() {
   const { isAuthenticated, isContributor, updateUserDistrict } = useAuth()
@@ -22,24 +22,16 @@ export default function HomePage() {
     setSelectedPlaceId,
     selectedDistrict,
     selectedLocality,
-    gpsLocation,
     setSelectedDistrict,
     setSelectedLocality,
-    setGpsLocation,
     notify,
   } = useAppData()
   const navigate = useNavigate()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [activeCategory, setActiveCategory] = useState('all')
-  const [locationError, setLocationError] = useState('')
-  const [locating, setLocating] = useState(false)
-  const locateAbortRef = useRef(null)
 
   const activeOrigin = useMemo(() => {
-    if (gpsLocation?.latitude != null && gpsLocation?.longitude != null) {
-      return [gpsLocation.latitude, gpsLocation.longitude]
-    }
     if (selectedDistrict) {
       const match = KERALA_DISTRICTS.find(
         (d) => d.name.toLowerCase() === selectedDistrict.toLowerCase(),
@@ -47,7 +39,7 @@ export default function HomePage() {
       if (match) return [match.lat, match.lng]
     }
     return null
-  }, [gpsLocation, selectedDistrict])
+  }, [selectedDistrict])
 
   const placesWithDistances = useMemo(() => {
     if (!activeOrigin) return places
@@ -82,47 +74,9 @@ export default function HomePage() {
     scrollToExplore()
   }
 
-  const handleUseLocation = async () => {
-    if (locating) return
-    locateAbortRef.current?.abort()
-    const controller = new AbortController()
-    locateAbortRef.current = controller
-
-    setLocating(true)
-    setLocationError('')
-
-    try {
-      const detected = await detectCurrentLocation({ signal: controller.signal })
-      setGpsLocation(detected)
-      if (detected.district) {
-        const matched = KERALA_DISTRICTS.find(
-          (d) => d.name.toLowerCase() === detected.district.toLowerCase(),
-        )
-        if (matched) setSelectedDistrict(matched.name)
-      }
-      if (detected.geocodeError) {
-        notify(detected.geocodeError, 'info')
-      } else {
-        notify(
-          `Current location detected: ${detected.label}${detected.lowAccuracy ? ' (low GPS accuracy)' : ''}`,
-          'success',
-        )
-      }
-    } catch (err) {
-      if (err?.code === 'CANCELLED') return
-      setGpsLocation(null)
-      setLocationError(err?.message || 'Unable to detect your current location.')
-      notify(err?.message || 'Location detection failed.', 'error')
-    } finally {
-      setLocating(false)
-    }
-  }
-
   const handleSelectDistrict = async (districtName) => {
     setSelectedDistrict(districtName)
     setSelectedLocality('')
-    setGpsLocation(null)
-    setLocationError('')
 
     if (isAuthenticated) {
       try {
@@ -156,10 +110,6 @@ export default function HomePage() {
         activeCategory={activeCategory}
         onSelectCategory={handleCategorySelect}
         onSearchSubmit={handleSearchSubmit}
-        onUseLocation={handleUseLocation}
-        locating={locating}
-        locationInfo={gpsLocation}
-        locationError={locationError}
         selectedDistrict={selectedDistrict}
         onSelectDistrict={handleSelectDistrict}
       />
@@ -172,9 +122,6 @@ export default function HomePage() {
             locality={selectedLocality}
             onDistrictChange={handleSelectDistrict}
             onLocalityChange={setSelectedLocality}
-            onUseLocation={handleUseLocation}
-            locating={locating}
-            gpsLocation={gpsLocation}
             label="Explore Kerala"
             compact
           />
@@ -193,19 +140,17 @@ export default function HomePage() {
         places={placesWithDistances}
         district={selectedDistrict}
         locality={selectedLocality}
-        gpsLocation={gpsLocation}
         onSelectPlace={handleSelectCardPlace}
       />
 
       <ExploreMap
         places={placesWithDistances}
+        events={events}
         activeCategory={activeCategory}
         onCategoryChange={setActiveCategory}
         searchQuery={searchQuery}
         selectedPlaceId={selectedPlaceId}
         onSelectPlace={setSelectedPlaceId}
-        userCoords={gpsLocation ? [gpsLocation.latitude, gpsLocation.longitude] : null}
-        userLocationLabel={gpsLocation?.label || null}
         districtFilter={selectedDistrict}
         localityFilter={selectedLocality}
       />

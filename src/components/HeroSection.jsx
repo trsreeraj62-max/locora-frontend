@@ -4,7 +4,6 @@ import {
   Calendar,
   Compass,
   Gamepad2,
-  LocateFixed,
   MapPin,
   MoreHorizontal,
   Navigation,
@@ -59,10 +58,6 @@ export default function HeroSection({
   activeCategory,
   onSelectCategory,
   onSearchSubmit,
-  onUseLocation,
-  locating,
-  locationInfo,
-  locationError,
   selectedDistrict,
   onSelectDistrict,
 }) {
@@ -104,20 +99,9 @@ export default function HeroSection({
                 aria-label="Search destinations in Kerala"
               />
             </div>
-            <div className="hero-search-actions">
-              <button
-                type="button"
-                className="btn btn-light hero-locate-btn"
-                onClick={onUseLocation}
-                disabled={locating}
-              >
-                <LocateFixed size={17} />
-                <span>{locating ? 'Detecting...' : 'Use My Current Location'}</span>
-              </button>
-              <button type="submit" className="btn btn-primary hero-submit-btn">
-                Search
-              </button>
-            </div>
+            <button type="submit" className="btn btn-primary hero-submit-btn">
+              Search
+            </button>
           </form>
 
           {/* Optional District Selection & Clear GPS vs Manual Status */}
@@ -168,22 +152,7 @@ export default function HeroSection({
               </select>
             </label>
 
-            {locationInfo?.source === 'gps' && (
-              <span
-                style={{
-                  background: 'rgba(19, 138, 75, 0.9)',
-                  color: '#fff',
-                  padding: '6px 12px',
-                  borderRadius: 999,
-                  fontWeight: 600,
-                }}
-              >
-                GPS Detected: {locationInfo.label}
-                {locationInfo.lowAccuracy ? ' (Low accuracy — retry outdoors)' : ''}
-              </span>
-            )}
-
-            {!locationInfo && selectedDistrict && (
+            {selectedDistrict && (
               <span
                 style={{
                   background: 'rgba(15, 23, 42, 0.55)',
@@ -192,20 +161,7 @@ export default function HeroSection({
                   borderRadius: 999,
                 }}
               >
-                Manually selected: {selectedDistrict}
-              </span>
-            )}
-
-            {locationError && (
-              <span
-                style={{
-                  background: 'rgba(185, 28, 28, 0.9)',
-                  color: '#fff',
-                  padding: '6px 12px',
-                  borderRadius: 999,
-                }}
-              >
-                {locationError}
+                Selected: {selectedDistrict}
               </span>
             )}
           </div>

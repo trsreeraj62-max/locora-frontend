@@ -4,6 +4,7 @@ import {
   Camera,
   ClipboardCheck,
   Flag,
+  History,
   LayoutDashboard,
   Leaf,
   MapPinOff,
@@ -19,6 +20,7 @@ const ITEMS = [
   { id: 'reports', label: 'Content Reports', icon: Flag },
   { id: 'events', label: 'Events', icon: Calendar },
   { id: 'users', label: 'Manage Users', icon: Users },
+  { id: 'audit', label: 'Audit Activity', icon: History },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
